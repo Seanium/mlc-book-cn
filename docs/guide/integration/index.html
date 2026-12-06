@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 5 章：与机器学习框架集成（PyTorch FX / ONNX / 外部算子库） · 交互精学版 · MLC Book</title>
+  <meta name="description" content="前端计算图捕获、BlockBuilder 转换与 cuBLAS/CUTLASS 混合回退" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../integration/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link active" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 5 · 交互精学版</div>
+        <h1 class="chapter-title">第 5 章：与机器学习框架集成（PyTorch FX / ONNX / 外部算子库）</h1>
+        <p class="chapter-subtitle">前端计算图捕获、BlockBuilder 转换与 cuBLAS/CUTLASS 混合回退</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../integration/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在前面几章中，我们分别掌握了张量程序变换（TensorIR）与端到端图表示（Relax <code>IRModule</code>），但这些 IR 都是靠手写 TVMScript 构造的。真实生产环境中的神经网络往往包含数百乃至上千个算子，不可能靠人工逐行编写。本章聚焦机器学习编译（MLC）流程最前端的<strong>开发与接入（Develop &amp; Import）</strong>阶段，系统拆解三大核心机制：<strong>Tensor Expression（TE）编程式生成 TensorIR</strong>、<strong>Relax <code>BlockBuilder</code> 构造 SSA 数据流图</strong>，以及<strong>从 PyTorch FX 捕获计算图并走向 High-Level IR / TensorIR / cuBLAS &amp; CUTLASS BYOC 混合派发</strong>的完整工程闭环。</p>
+<h2 id="全局编译地图从框架前端到混合后端派发">全局编译地图：从框架前端到混合后端派发</h2>
+<p>要把 PyTorch 等动态图框架中的模型高效映射到 CPU/GPU 硬件，现代 ML 编译器不会走“一刀切”的单一下沉路径，而是采用<strong>分层 IR + 混合派发（Hybrid Dispatch）</strong>架构：</p>
+<pre><code class="hljs language-text">PyTorch nn.Module (Python / Eager)
+   │
+   ▼  [1] 图捕获 (Graph Capture): fx.symbolic_trace (Proxy 对象符号执行)
+fx.GraphModule (拓扑有序 DAG: placeholder / get_attr / call_function / call_module / output)
+   │
+   ▼  [2] 前端翻译 (Frontend Importer): from_fx + Relax BlockBuilder
+Relax IRModule (SSA 形式 + DataflowBlock + StructInfo 静态/符号形状推导)
+   │
+   ├── 路径 A：直接下沉 TE/TOPI ────► bb.emit_te(te_matmul / topi.nn.dense)
+   │                                  └─► 生成 TensorIR PrimFunc + R.call_dps_packed
+   │
+   └── 路径 B：保留高层语义算子 ────► bb.emit(relax.op.linear / relax.op.nn.relu)
+                                      │
+          ┌───────────────────────────┴───────────────────────────┐
+          ▼                                                       ▼
+  [3a] BYOC 模式匹配与外部库卸载                          [3b] LegalizeOps 兜底编译
+  FuseOpsByPattern (如 linear + relu)                     将剩余高层算子下沉为 TensorIR
+  MergeCompositeFunctions + RunCodegen                    (TOPI / TE 生成 PrimFunc)
+          │                                                       │
+          ▼                                                       ▼
+  cuBLAS / cuBLASLt / CUTLASS 外部核函数                   MetaSchedule 自动调优 +
+  (Tensor Core / Epilogue Fusion)                         通用算子融合 (FuseOps + FuseTIR)
+          │                                                       │
+          └───────────────────────────┬───────────────────────────┘
+                                      ▼
+                    [4] 统一运行时执行: Relax VM (call_dps_packed / call_packed)
+</code></pre>
+<div class="callout"><p><strong>核心工程直觉：为什么需要高层算子作为中间跳板？</strong>
+如果在前端导入阶段直接把所有 PyTorch 算子打散为 TensorIR 循环（路径 A），计算图就丢失了“这是一个线性层接 ReLU”的高层代数语义，编译器后续极难再从三层嵌套 <code>for</code> 循环中反向识别出它能调用 <code>cuBLASLt</code> 或 <code>CUTLASS</code> 的 <code>GEMM + Bias + ReLU</code> 融合核函数。因此，工业级编译流通常先借由路径 B 保留高层 Relax 算子语义，先做<strong>图级模式匹配卸载（BYOC）</strong>，再对剩余的非常规/自定义算子执行 <code>LegalizeOps</code> 下沉为 TensorIR 进行编译优化。</p>
+</div>
+<hr>
+<h2 id="一tensor-expressionte以数学声明编程式生成-tensorir">一、Tensor Expression（TE）：以数学声明编程式生成 TensorIR</h2>
+<p>在构造大规模模型之前，我们首先需要一种<strong>与输入形状解耦</strong>的方法，用简洁的数学索引表达式自动生成 TensorIR 元张量函数（<code>PrimFunc</code>）。这就是 TVM 的张量表达式（Tensor Expression，简称 TE）DSL。</p>
+<h3 id="11-从声明式索引方程到-tensorir-循环体">1.1 从声明式索引方程到 TensorIR 循环体</h3>
+<p>TE 的核心抽象只有三个原语：<code>te.placeholder</code>、<code>te.reduce_axis</code> 和 <code>te.compute</code>。每个中间与输入对象均表示为携带 <code>.shape</code> 与 <code>.dtype</code> 元数据的 <code>te.Tensor</code>：</p>
+<ul>
+<li><strong>输入占位符</strong>：<code>A = te.placeholder((128, 128), name=&quot;A&quot;, dtype=&quot;float32&quot;)</code>，定义计算图的叶子节点（外部输入缓冲）。</li>
+<li><strong>规约轴声明</strong>：<code>k = te.reduce_axis((0, A.shape[1]), name=&quot;k&quot;)</code>，显式指明求和维度的迭代区间 $[0, K)$。</li>
+<li><strong>计算公式绑定</strong>：<code>te.compute(output_shape, fcompute, name=...)</code> 将输出坐标索引映射为标量表达式。</li>
+</ul>
+<p>对于矩阵乘法 $C_{i,j} = \sum_{k=0}^{K-1} A_{i,k} \cdot B_{k,j}$，TE 声明写法与维度完全参数化，不写死任何具体尺寸：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> te
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">te_matmul</span>(<span class="hljs-params">A: te.Tensor, B: te.Tensor</span>) -&gt; te.Tensor:
+    <span class="hljs-keyword">assert</span> A.shape[<span class="hljs-number">1</span>] == B.shape[<span class="hljs-number">0</span>]
+    n = A.shape[<span class="hljs-number">0</span>]
+    m = B.shape[<span class="hljs-number">1</span>]
+    k = te.reduce_axis((<span class="hljs-number">0</span>, A.shape[<span class="hljs-number">1</span>]), name=<span class="hljs-string">&quot;k&quot;</span>)
+    <span class="hljs-keyword">return</span> te.compute((n, m), <span class="hljs-keyword">lambda</span> i, j: te.<span class="hljs-built_in">sum</span>(A[i, k] * B[k, j], axis=k), name=<span class="hljs-string">&quot;matmul&quot;</span>)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">te_relu</span>(<span class="hljs-params">A: te.Tensor</span>) -&gt; te.Tensor:
+    <span class="hljs-keyword">return</span> te.compute(A.shape, <span class="hljs-keyword">lambda</span> *i: te.<span class="hljs-built_in">max</span>(A(*i), <span class="hljs-number">0</span>), name=<span class="hljs-string">&quot;relu&quot;</span>)
+</code></pre>
+<p>注意 <code>te_relu</code> 中 <code>lambda *i: te.max(A(*i), 0)</code> 的变参解包技巧：无论输入张量是 1D <code>(10,)</code> 还是 2D <code>(10, 20)</code> 乃至 4D <code>(N, C, H, W)</code>，<code>*i</code> 都会自动展开为对应秩（rank）的空间循环变量。</p>
+<p>调用 <code>te.create_prim_func([A, B, C])</code> 时，TVM 编译器在底层自动完成了如下 <strong>4 步 lowering</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>TE 声明要素</th>
+<th>生成的 TensorIR 结构</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 缓冲区绑定</td>
+<td><code>[A, B, C]</code> 参数列表</td>
+<td>生成 <code>T.match_buffer</code> 将函数参数绑定到 <code>Buffer</code></td>
+</tr>
+<tr>
+<td>2. 循环嵌套展开</td>
+<td><code>output_shape</code> 与 <code>reduce_axis</code></td>
+<td><code>i, j</code> 转为空间轴 <code>T.axis.spatial</code>；<code>k</code> 转为规约轴 <code>T.axis.reduce</code></td>
+</tr>
+<tr>
+<td>3. 读写区域推导</td>
+<td>表达式体 <code>A[i, k] * B[k, j]</code></td>
+<td>自动推导 <code>T.reads(A[v_i, v_k], B[v_k, v_j])</code> 与 <code>T.writes(matmul[v_i, v_j])</code></td>
+</tr>
+<tr>
+<td>4. 规约初始化拆分</td>
+<td><code>te.sum(..., axis=k)</code></td>
+<td>自动插入 <code>with T.init(): matmul[v_i, v_j] = T.float32(0)</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="12-算子组合与中间缓冲区buffer的生命周期控制">1.2 算子组合与中间缓冲区（Buffer）的生命周期控制</h3>
+<p>TE 天然支持函数式组合，例如将 <code>matmul</code> 与 <code>relu</code> 串联构造融合算子：</p>
+<pre><code class="hljs language-python">C = te_matmul(A, B)
+D = te_relu(C)
+</code></pre>
+<p>此时调用 <code>te.create_prim_func</code> 传入的参数列表决定了中间张量 <code>C</code> 的内存归属与后续融合潜力——这是 TensorIR 性能优化的关键分水岭：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>调用方式</th>
+<th>生成的 PrimFunc 签名</th>
+<th>中间张量 <code>C</code> 的内存位置</th>
+<th>对后续算子融合的影响</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>te.create_prim_func([A, B, D])</code>（<strong>推荐</strong>）</td>
+<td><code>main(A, B, relu)</code>（3 参）</td>
+<td>函数内部 <code>T.alloc_buffer((128, 128))</code></td>
+<td>编译器拥有 <code>C</code> 的完全所有权：可通过 <code>compute_at</code> / <code>reverse_compute_inline</code> 将 ReLU 融进 Matmul 寄存器写回阶段，彻底消除全局内存读写</td>
+</tr>
+<tr>
+<td><code>te.create_prim_func([A, B, C, D])</code></td>
+<td><code>main(A, B, matmul, relu)</code>（4 参）</td>
+<td>由外部调用方显式分配并传入</td>
+<td><code>C</code> 成为可观测的外部副作用输出，编译器<strong>不得消除</strong>对 <code>C</code> 的全局写回，严重限制片上（SRAM/寄存器）融合优化</td>
+</tr>
+</tbody>
+</table></div>
+<details class="problem-details"><summary>深度推导：为什么隐藏中间张量 C 能将 Matmul + ReLU 的访存量直接削减？</summary><div class="details-body"><p>设 $A, B, C, D \in \mathbb{R}^{N \times N}$（FP32，每元素 4 字节）：</p>
+<ol>
+<li><strong>未融合 / 暴露中间缓冲 <code>[A, B, C, D]</code></strong>：
+<ul>
+<li><code>matmul</code> 阶段必须把 $N^2$ 个元素的 $C$ 写回全局内存（$4N^2$ 字节写）。</li>
+<li><code>relu</code> 阶段必须再把 $C$ 从全局内存读回（$4N^2$ 字节读），计算 $\max(C_{i,j}, 0)$ 后写出 $D$（$4N^2$ 字节写）。</li>
+<li>仅就中间结果而言，多产生了 $8N^2$ 字节的冗余 DRAM 流量和一次额外的 kernel 启动开销。</li>
+</ul>
+</li>
+<li><strong>内部临时缓冲 <code>[A, B, D]</code> + Schedule 融合</strong>：
+<ul>
+<li><code>C</code> 在 PrimFunc 内为 <code>T.alloc_buffer</code>，无外部引用。</li>
+<li>在 TensorIR Schedule 中对 <code>relu</code> 执行 <code>reverse_compute_inline</code>，将 $\max(\cdot, 0)$ 直接折叠到 <code>matmul</code> 累加器写回 $D$ 的前一条指令上（即 Epilogue Fusion）。</li>
+<li>原本的 <code>T.alloc_buffer</code> 空间降为 0 字节，冗余 DRAM 流量降至 <strong>0</strong>！</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<hr>
+<h2 id="二relax-blockbuilder增量式构造跨层-irmodule">二、Relax <code>BlockBuilder</code>：增量式构造跨层 <code>IRModule</code></h2>
+<p>单个 <code>PrimFunc</code> 只能表示局部的元张量计算，端到端模型需要一张计算图把多个元张量函数按数据依赖串联起来。Relax 提供的 <code>BlockBuilder</code> 就是连接 Python 前端逻辑与底层 <code>IRModule</code> 的编程式编译器构造器。</p>
+<pre><code class="hljs language-python">A = relax.Var(<span class="hljs-string">&quot;A&quot;</span>, relax.TensorStructInfo((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;float32&quot;</span>))
+B = relax.Var(<span class="hljs-string">&quot;B&quot;</span>, relax.TensorStructInfo((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;float32&quot;</span>))
+
+bb = relax.BlockBuilder()
+<span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>):
+    <span class="hljs-keyword">with</span> bb.dataflow():
+        C = bb.emit_te(te_matmul, A, B)
+        D = bb.emit_te(te_relu, C)
+        R = bb.emit_output(D)
+    bb.emit_func_output(R, params=[A, B])
+
+MyModule = bb.get()
+MyModule.show()
+</code></pre>
+<p>下面这张架构对照图清晰展示了 <code>BlockBuilder</code> 的 Python 上下文作用域与最终生成的 TVMScript <code>IRModule</code> 之间的一一对应关系：</p>
+<figure class="book-figure"><img src="../../assets/images/integration_block_builder.png" alt="BlockBuilder 代码与生成的 IRModule 对照图" loading="lazy" /><figcaption>BlockBuilder 代码与生成的 IRModule 对照图</figcaption></figure>
+<h3 id="21-四大核心-api-的底层-ir-语义剖析">2.1 四大核心 API 的底层 IR 语义剖析</h3>
+<ol>
+<li>
+<p><strong>作用域映射：<code>bb.function()</code> 与 <code>bb.dataflow()</code></strong></p>
+<ul>
+<li><code>with bb.function(&quot;main&quot;):</code> 在 <code>IRModule</code> 中开启一个 Relax 函数体。</li>
+<li><code>with bb.dataflow():</code> 开启一个<strong>无副作用（pure）的数据流块（<code>DataflowBlock</code>）</strong>。块内所有通过 <code>emit</code> / <code>emit_te</code> 产生的绑定都是静态单赋值（SSA）形式，便于编译器安全地执行死代码消除（DCE）、公共子表达式消除（CSE）以及算子融合，而无需担心外部内存别名或副作用干扰。</li>
+</ul>
+</li>
+<li>
+<p><strong>变量分级：<code>DataflowVar</code> vs 普通 <code>relax.Var</code></strong></p>
+<ul>
+<li>在 <code>bb.dataflow()</code> 内部，<code>C = bb.emit_te(...)</code> 返回的对象类型是 <code>relax.DataflowVar</code>（它是 <code>relax.Var</code> 的子类，因此 <code>isinstance(C, relax.Var)</code> 为 <code>True</code>）。</li>
+<li><strong>关键约束</strong>：<code>DataflowVar</code> 只能在其所属的 <code>DataflowBlock</code> 内部被消费，禁止逃逸到块外；只有经由 <code>R = bb.emit_output(D)</code> 显式导出的变量才会变成普通的 <code>relax.Var</code>，从而能在 <code>DataflowBlock</code> 之外被返回或传入控制流语句。</li>
+</ul>
+</li>
+<li>
+<p><strong><code>bb.emit_te</code> 与目标传递风格（Destination-Passing Style, DPS）</strong>
+一行简洁的 <code>C = bb.emit_te(te_matmul, A, B)</code> 会在底层自动触发完整的跨层桥接流程：</p>
+<ul>
+<li><strong>Step 1</strong>：根据 Relax <code>Var</code>（<code>A, B</code>）上挂载的 <code>TensorStructInfo</code>（形状 <code>(128, 128)</code>、数据类型 <code>float32</code>），自动构造对应的 <code>te.placeholder</code>。</li>
+<li><strong>Step 2</strong>：执行 Python 函数 <code>te_matmul</code>，得到输出 <code>te.Tensor</code> 及其推导出的输出形状 <code>out_sinfo</code>。</li>
+<li><strong>Step 3</strong>：调用 <code>te.create_prim_func</code> 生成对应的 TensorIR <code>PrimFunc</code>，并自动注册到当前 <code>IRModule</code> 中（同时完成同名去重与结构哈希去重）。</li>
+<li><strong>Step 4</strong>：在当前 <code>DataflowBlock</code> 中发射一条 <code>R.call_dps_packed</code> 指令：</li>
+</ul>
+</li>
+</ol>
+<pre><code class="hljs language-python">lv = R.call_dps_packed(te_matmul, (A, B), out_sinfo=R.Tensor((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+</code></pre>
+<ul>
+<li><strong>为什么需要 <code>call_dps_packed</code>？</strong> 因为 Relax 计算图遵循<strong>纯函数式值语义</strong>（不原地修改输入，直接返回新张量 <code>lv</code>），而底层 TensorIR <code>PrimFunc</code> 遵循<strong>命令式缓冲区修改语义</strong>（接收预先分配好的输出缓冲 <code>out_buf</code> 并向内写入）。<code>call_dps_packed</code> 正是这两层抽象之间的内存契约：编译器的内存规划 Pass（<code>StaticPlanBlockMemory</code>）在后续阶段会依据 <code>out_sinfo</code> 静态或动态分配 <code>lv</code> 的存储，并将 <code>lv</code> 的指针作为最后一个输出参数传给底层 <code>PrimFunc</code>。</li>
+</ul>
+<ol start="4">
+<li><strong>延迟参数绑定：<code>bb.emit_func_output(R, params=...)</code></strong>
+<code>BlockBuilder</code> 支持两种参数指定时机：
+<ul>
+<li><strong>前置绑定</strong>：<code>with bb.function(&quot;main&quot;, params=[A, B]): ... bb.emit_func_output(R)</code>，适合编写已知签名的模型。</li>
+<li><strong>后置绑定</strong>：<code>with bb.function(&quot;main&quot;): ... bb.emit_func_output(R, params=[A, B])</code>，在编写通用框架导入器（如遍历 PyTorch FX 图动态发现 <code>placeholder</code> 节点）时极其关键，因为遍历图之前往往并不知道模型究竟有多少个输入参数。</li>
+</ul>
+</li>
+</ol>
+<hr>
+<h2 id="三pytorch-fx-计算图捕获与-fromfx-翻译器原理">三、PyTorch FX 计算图捕获与 <code>from_fx</code> 翻译器原理</h2>
+<p>PyTorch 默认以急切执行（Eager Mode）运行：Python 解释器逐行调度算子，执行完即丢弃调用历史。为了让编译器看到完整的全局计算图，我们借助 <strong>TorchFX（<code>torch.fx</code>）</strong> 完成符号追踪（Symbolic Tracing）。</p>
+<h3 id="31-fxsymbolictrace-的工作机制与六类标准节点">3.1 <code>fx.symbolic_trace</code> 的工作机制与六类标准节点</h3>
+<p>当你执行 <code>fx_module = fx.symbolic_trace(model)</code> 时，TorchFX 会把输入张量替换为轻量级的 <strong><code>fx.Proxy</code> 代理对象</strong>并运行一遍 <code>model.forward</code>。每次 <code>Proxy</code> 遇到算子调用（如 <code>torch.matmul</code>、<code>torch.relu</code> 或子模块 <code>self.linear0</code>），它不会真的执行数值计算，而是向内部的 <code>fx.Graph</code> 双向链表追加一个拓扑有序的 <code>fx.Node</code>，并返回一个新的 <code>Proxy</code>。</p>
+<p>对于 <code>MyModel</code>（<code>matmul</code> + <code>relu</code>），<code>fx_module.graph.print_tabular()</code> 输出的图节点拓扑如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th><code>opcode</code>（节点类型）</th>
+<th><code>name</code>（SSA 变量名）</th>
+<th><code>target</code>（目标引用）</th>
+<th><code>args</code>（依赖输入）</th>
+<th>在 Relax 中的翻译动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>placeholder</code></td>
+<td><code>x</code></td>
+<td><code>x</code></td>
+<td><code>()</code></td>
+<td>创建函数输入 <code>relax.Var</code>，记入 <code>fn_inputs</code></td>
+</tr>
+<tr>
+<td><code>get_attr</code></td>
+<td><code>weight</code></td>
+<td><code>weight</code></td>
+<td><code>()</code></td>
+<td>通过 <code>fetch_attr</code> 读取参数并转为 <code>relax.const</code></td>
+</tr>
+<tr>
+<td><code>call_function</code></td>
+<td><code>matmul</code></td>
+<td><code>&lt;built-in function matmul&gt;</code></td>
+<td><code>(x, weight)</code></td>
+<td>查 <code>call_function_map</code> 发射 <code>emit_te</code> / <code>emit</code></td>
+</tr>
+<tr>
+<td><code>call_function</code></td>
+<td><code>relu</code></td>
+<td><code>&lt;built-in function relu&gt;</code></td>
+<td><code>(matmul,)</code></td>
+<td>查 <code>call_function_map</code> 发射 <code>emit_te</code> / <code>emit</code></td>
+</tr>
+<tr>
+<td><code>output</code></td>
+<td><code>output</code></td>
+<td><code>output</code></td>
+<td><code>(relu,)</code></td>
+<td>调用 <code>bb.emit_output</code> 导出数据流块输出</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>补充</strong>：完整 PyTorch 模型还会出现 <code>call_module</code>（调用 <code>nn.Linear</code>、<code>nn.ReLU</code> 等子模块，通过 <code>named_modules[node.target]</code> 获取实例后按 <code>type(named_module)</code> 查表）以及 <code>call_method</code>（调用张量方法如 <code>x.view(...)</code>、<code>x.transpose(...)</code>）。</p>
+</blockquote>
+<h3 id="32-通用翻译器-fromfx-的-ssa-映射模式">3.2 通用翻译器 <code>from_fx</code> 的 SSA 映射模式</h3>
+<p>整个前端导入器的本质是<strong>一次线性的拓扑序抽象解释（Abstract Interpretation）</strong>：维护一个字典 <code>node_map: Dict[fx.Node, relax.Expr]</code>，保证遍历到任意节点时，其所有前驱 <code>node.args</code> 都已完成翻译并存在于 <code>node_map</code> 中：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">map_param</span>(<span class="hljs-params">param: nn.Parameter</span>):
+    t = param.detach() <span class="hljs-keyword">if</span> <span class="hljs-built_in">hasattr</span>(param, <span class="hljs-string">&quot;detach&quot;</span>) <span class="hljs-keyword">else</span> param
+    arr = t.cpu().numpy().astype(<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">return</span> relax.const(arr, <span class="hljs-string">&quot;float32&quot;</span>)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">fetch_attr</span>(<span class="hljs-params">fx_mod, target: <span class="hljs-built_in">str</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot;按点分路径递归获取嵌套子模块属性（如 &#x27;encoder.layer0.weight&#x27;）&quot;&quot;&quot;</span>
+    target_atoms = target.split(<span class="hljs-string">&#x27;.&#x27;</span>)
+    attr_itr = fx_mod
+    <span class="hljs-keyword">for</span> i, atom <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(target_atoms):
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">hasattr</span>(attr_itr, atom):
+            <span class="hljs-keyword">raise</span> RuntimeError(<span class="hljs-string">f&quot;Node referenced nonexistant target <span class="hljs-subst">{<span class="hljs-string">&#x27;.&#x27;</span>.join(target_atoms[:i])}</span>&quot;</span>)
+        attr_itr = <span class="hljs-built_in">getattr</span>(attr_itr, atom)
+    <span class="hljs-keyword">return</span> attr_itr
+</code></pre>
+<p>在 <code>from_fx</code> 主循环中，每个 <code>node.op</code> 分发到对应的翻译规则，最终把整个 <code>fx.GraphModule</code> 无缝转成 <code>IRModule</code>。</p>
+<div class="callout"><p><strong>工程排坑指南：审视教学版 <code>from_fx</code> 中的 3 个生产级边界条件</strong></p>
+<ol>
+<li><strong><code>DataflowVar</code> 逃逸细节</strong>：课程原型代码中最后一行写了 <code>bb.emit_func_output(output, fn_inputs)</code>，而非 <code>bb.emit_func_output(fn_output, fn_inputs)</code>。虽然某些 Relax 构建器路径会自动归一化，但从严格 SSA 规范出发，<code>output</code> 是块内 <code>DataflowVar</code>，<code>fn_output = bb.emit_output(output)</code> 才是跨出 <code>bb.dataflow()</code> 作用域的合法 <code>relax.Var</code>。工程代码中务必传 <code>fn_output</code>，否则在 <code>relax.analysis.well_formed(mod)</code> 静态校验中可能触发非法引用报错。</li>
+<li><strong>无偏置线性层（<code>bias=None</code>）</strong>：<code>map_nn_linear</code> 中若遇到 <code>nn.Linear(..., bias=False)</code>，<code>b</code> 未定义而直接调用 <code>topi.add(y, b)</code> 会抛出 <code>UnboundLocalError</code>；生产实现需在 <code>if nn_mod.bias is not None:</code> 分支内条件发射加法。</li>
+<li><strong>动态控制流局限</strong>：<code>fx.symbolic_trace</code> 无法追踪依赖张量运行期数值的 Python <code>if/for</code> 分支（因为 <code>Proxy</code> 不能求布尔值）。在现代 PyTorch 2.x 生态中，工业界通过 <code>torch.export.export()</code>（基于 TorchDynamo 字节码捕获 + AOTAutograd）替代裸 <code>fx.symbolic_trace</code>，再输入 TVM 的 <code>from_exported_program</code> 导入器。</li>
+</ol></div>
+<hr>
+<h2 id="四fashionmnist-mlp-端到端实战topi-算子库复用与-vm-执行">四、FashionMNIST MLP 端到端实战：TOPI 算子库复用与 VM 执行</h2>
+<p>把上述理论落到熟悉的 FashionMNIST 多层感知机（MLP）案例上，我们首先回顾该模型的拓扑结构：<code>Linear(784 -&gt; 128) -&gt; ReLU -&gt; Linear(128 -&gt; 10)</code>：</p>
+<figure class="book-figure"><img src="../../assets/images/e2e_fashionmnist_mlp_model.png" alt="FashionMNIST MLP 模型结构图" loading="lazy" /><figcaption>FashionMNIST MLP 模型结构图</figcaption></figure>
+<h3 id="41-从手写-te-到复用-tvm-topi-算子库">4.1 从手写 TE 到复用 TVM <code>topi</code> 算子库</h3>
+<p>真实模型包含卷积、归一化、转置矩阵乘等上百种算子，不可能每次手写 <code>te.compute</code>。TVM 提供了标准张量算子库 <strong><code>tvm.topi</code></strong>（Tensor Operator Inventory）：</p>
+<ul>
+<li><code>topi.nn.dense(x, w)</code>：精确匹配 <code>torch.nn.Linear</code> 的权重布局 $W \in \mathbb{R}^{O \times I}$，计算 $Y = X W^\top$，无需先显式转置权重。</li>
+<li><code>topi.add(y, b)</code>：支持 NumPy 风格的自动广播，将形状为 <code>(128,)</code> 的偏置 <code>b</code> 广播加到 <code>(1, 128)</code> 的激活张量 <code>y</code> 上。</li>
+</ul>
+<p>在 <code>call_module_map</code> 中注册 <code>torch.nn.Linear</code> 和 <code>torch.nn.ReLU</code> 后，只需 4 行代码即可完成整个模型的编译与推理验证：</p>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MLPModule, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+data_nd = tvm.runtime.tensor(img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>))
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd)
+</code></pre>
+<p>此时，PyTorch 模型输出的分类结果与编译后 Relax VM 的推理结果在数值上完全一致，标志着模型正式跨过了“框架 $\rightarrow$ 编译器”的边界。</p>
+<hr>
+<h2 id="五深度扩展从高层-relax-算子到-cublas-cutlass-byoc-混合派发">五、深度扩展：从高层 Relax 算子到 cuBLAS / CUTLASS BYOC 混合派发</h2>
+<p>课程最后引入了一个极具战略意义的转折：<strong>不要急着在前端导入阶段就把算子全部 <code>emit_te</code> 成 TensorIR，而是优先翻译为高层 Relax 内置算子（High-Level Operators）</strong>！</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">map_nn_relu_op</span>(<span class="hljs-params">bb, node_map, node, nn_mod</span>):
+    A = node_map[node.args[<span class="hljs-number">0</span>]]
+    <span class="hljs-keyword">return</span> bb.emit(relax.op.nn.relu(A))
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_nn_linear_op</span>(<span class="hljs-params">bb, node_map, node, nn_mod</span>):
+    x = node_map[node.args[<span class="hljs-number">0</span>]]
+    w = map_param(nn_mod.weight)
+    b = map_param(nn_mod.bias)
+    <span class="hljs-keyword">return</span> bb.emit(relax.op.linear(x, w, b))
+</code></pre>
+<p>对比两次导入产生的 <code>IRModule</code>：</p>
+<ul>
+<li><strong><code>emit_te</code> 版本（低层）</strong>：<code>IRModule</code> 中立刻塞满了 <code>dense</code>、<code>add</code>、<code>relu</code> 等多个 <code>PrimFunc</code>，<code>main</code> 函数里全是 <code>R.call_dps_packed(cls.dense, ...)</code>。此时 <code>dense</code> 与 <code>add</code> 已被提前物理拆开。</li>
+<li><strong><code>bb.emit(relax.op.*)</code> 版本（高层）</strong>：<code>main</code> 函数中保留了高度凝练的代数语义 <code>R.linear(x, w, b)</code> 与 <code>R.nn.relu(lv)</code>，尚未绑定任何特定硬件实现！</li>
+</ul>
+<h3 id="51-为什么现代-gpu-编译必须走高层-ir-rightarrow-byoc-tensorir-混合派发">5.1 为什么现代 GPU 编译必须走“高层 IR $\rightarrow$ BYOC + TensorIR 混合派发”？</h3>
+<p>在 NVIDIA GPU（如 Ampere / Hopper / Blackwell）上，不同算子对硬件特性的诉求截然不同：</p>
+<ul>
+<li><strong>计算密集型核心算子（GEMM / Linear / Attention / Conv2D）</strong>：高度依赖 Tensor Core（WMMA / WGMMA / tcgen05）、异步共享内存拷贝（<code>cp.async</code> / TMA）、软件流水线（Software Pipelining）与 Epilogue 融合。厂商高度调优库 <strong>cuBLAS / cuBLASLt</strong> 和模板库 <strong>CUTLASS</strong> 往往能瞬间达到硬件峰值算力的 85%–95%。</li>
+<li><strong>访存密集型 / 长尾 / 自定义算子（RMSNorm、RoPE、SwiGLU、自定义量化反量化）</strong>：难以被现成库全部覆盖，但通过 <strong>TensorIR 算子融合 + 自动调优（MetaSchedule / DLight）</strong> 将多个逐元素/规约操作融合成单个 GPU Kernel，可以彻底打通内存带宽瓶颈。</li>
+</ul>
+<p><strong>BYOC（Bring Your Own Codegen）</strong>机制让 Relax 能够在同一张 <code>IRModule</code> 内无缝混合这两种世界！</p>
+<h3 id="52-pytorch-fx-rightarrow-relax-high-level-ir-rightarrow-cublas-cutlass-byoc-完整-pass-流水线">5.2 PyTorch FX $\rightarrow$ Relax High-Level IR $\rightarrow$ cuBLAS / CUTLASS BYOC 完整 Pass 流水线</h3>
+<p>下面展示在 TVM Relax 中，如何把 <code>MLPModuleHighLevel</code> 经由 <strong>模式匹配 $\rightarrow$ 算子分区 $\rightarrow$ 外部库代码生成 $\rightarrow$ 剩余算子 Legalize 下沉</strong> 转换为混合执行模块：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> tvm.relax.backend <span class="hljs-keyword">import</span> contrib  <span class="hljs-comment"># cuBLAS / CUTLASS 等 BYOC 后端模式注册</span>
+
+<span class="hljs-comment"># 假设 mod 是通过 bb.emit(relax.op.*) 导出的高层 Relax IRModule</span>
+<span class="hljs-comment"># 第一阶段：根据目标外部库（如 CUTLASS 或 cuBLAS）支持的融合模板，进行子图模式匹配</span>
+<span class="hljs-comment"># 例如 CUTLASS 支持将 matmul + bias_add + relu 融合成单个 GEMM Epilogue Kernel</span>
+mod = relax.transform.FuseOpsByPattern(
+    patterns=[
+        <span class="hljs-comment"># 优先匹配带 ReLU 激活的线性层融合模板 -&gt; 卸载至 CUTLASS</span>
+        (<span class="hljs-string">&quot;cutlass.dense_bias_relu&quot;</span>, pattern_dense_bias_relu),
+        <span class="hljs-comment"># 其余无激活的线性层（如输出层 linear1）-&gt; 卸载至 cuBLAS</span>
+        (<span class="hljs-string">&quot;cublas.matmul_bias&quot;</span>, pattern_matmul_bias),
+    ],
+    bind_constants=<span class="hljs-literal">False</span>,
+    annotate_codegen=<span class="hljs-literal">True</span>,
+)(mod)
+
+<span class="hljs-comment"># 第二阶段：将带 Codegen 标注的复合函数提升为独立外部函数（@R.function(..., attrs={&quot;Codegen&quot;: &quot;cutlass&quot;})）</span>
+mod = relax.transform.MergeCompositeFunctions()(mod)
+
+<span class="hljs-comment"># 第三阶段：调用对应外部后端代码生成器（生成 C++/CUDA 源码并链接 cuBLAS/CUTLASS 运行时）</span>
+mod = relax.transform.RunCodegen()(mod)
+
+<span class="hljs-comment"># 第四阶段：对于未被 BYOC 匹配的剩余算子（如自定义激活、LayerNorm 等），</span>
+<span class="hljs-comment"># 统一通过 LegalizeOps 下沉为 TensorIR PrimFunc，并执行通用算子融合与调度优化！</span>
+mod = relax.transform.LegalizeOps()(mod)
+mod = relax.transform.AnnotateTIROpPattern()(mod)
+mod = relax.transform.FuseOps()(mod)
+mod = relax.transform.FuseTIR()(mod)
+</code></pre>
+<p>以我们的 FashionMNIST MLP 为例，经过上述 4 阶段混合编译流水线后，原始的 <code>linear0 -&gt; relu -&gt; linear1</code> 会被智能拆解为最高效的混合执行计划：</p>
+<pre><code class="hljs language-text">输入 x (1, 784)
+  │
+  ├──► [BYOC: CUTLASS 融合核函数] fused_relax_linear_relu_cutlass(x, w0, b0)
+  │       └─► 单次 Tensor Core GEMM + 寄存器内 Bias 加法 + ReLU 截断，零中间显存读写
+  │
+  ├──► [BYOC: cuBLAS 库调用] fused_relax_linear_cublas(lv0, w1, b1)
+  │       └─► 调用 cublasLtMatmul 加速输出层投影
+  │
+  └──► (若后续还有未支持算子，如 CustomPostProcess)
+       [TensorIR PrimFunc] call_dps_packed(custom_postprocess, ...)
+          └─► 经 LegalizeOps + MetaSchedule 编译为定制化 CUDA Kernel
+</code></pre>
+<h3 id="53-三种前端下沉策略的工程权衡矩阵">5.3 三种前端下沉策略的工程权衡矩阵</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>路径 1：高层 Relax 内置算子 (<code>bb.emit</code>)</th>
+<th>路径 2：直接下沉 TE / TOPI (<code>bb.emit_te</code>)</th>
+<th>路径 3：直接外部库调用 (<code>call_dps_packed</code> / BYOC)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>抽象层级</strong></td>
+<td>高（代数算子语义完整）</td>
+<td>中低（已固化为循环级 TensorIR）</td>
+<td>外部黑盒（C++ / CUDA / PTX 库函数）</td>
+</tr>
+<tr>
+<td><strong>图级模式匹配 / BYOC 卸载</strong></td>
+<td><strong>完全支持</strong>（可灵活切换 cuBLAS / CUTLASS / TensorRT / TensorIR）</td>
+<td>极难（需从循环反向恢复语义）</td>
+<td>已硬编码绑定特定外部库</td>
+</tr>
+<tr>
+<td><strong>算子融合能力</strong></td>
+<td>支持先 BYOC 融合，剩余走 <code>FuseOps + FuseTIR</code></td>
+<td>支持 <code>FuseTIR</code> 跨 PrimFunc 融合</td>
+<td>仅限库内部预定义的 Epilogue 融合模板</td>
+</tr>
+<tr>
+<td><strong>硬件适配成本</strong></td>
+<td>最低（跨平台可移植，后端按 Target 自动切换）</td>
+<td>中（需配合 Schedule / MetaSchedule 调优）</td>
+<td>依赖厂商库（仅限特定架构如 NVIDIA GPU / x86 oneDNN）</td>
+</tr>
+<tr>
+<td><strong>适用场景</strong></td>
+<td><strong>标准模型默认首选</strong>（Linear / Conv / Attention / Norm）</td>
+<td>框架无对应内置算子、前沿自定义算子</td>
+<td>极致手写 Kernel（如 FlashAttention-3 / 定制量化 GEMM）</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="六放眼完整-mlc-闭环">六、放眼完整 MLC 闭环</h2>
+<p>将模型从 PyTorch 导入 <code>IRModule</code> 只是 MLC 旅程的第一步。一旦模型以统一 <code>IRModule</code> 的形态进入编译器，前端框架的差异就被彻底抹平，接下来就可以在统一表示上串联图级优化（BYOC 卸载、算子融合、内存复用）与张量程序级优化（循环变换、自动搜索、GPU 硬件映射），最终生成轻量、高性能的部署产物：</p>
+<figure class="book-figure"><img src="../../assets/images/mlc_process.png" alt="MLC 编译流程总览" loading="lazy" /><figcaption>MLC 编译流程总览</figcaption></figure>
+<hr>
+<h2 id="七深度自测与工程演练">七、深度自测与工程演练</h2>
+<details class="problem-details"><summary>自测思考题 1：追踪 from_fx 的执行细节并修复两个真实 Bug</summary><div class="details-body"><p><strong>题目</strong>：回到本章的 <code>from_fx</code> 与 <code>map_nn_linear</code> 实现，如果我们要导入下面这个 PyTorch 模块：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">TinyNet</span>(nn.Module):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.fc = nn.Linear(<span class="hljs-number">64</span>, <span class="hljs-number">32</span>, bias=<span class="hljs-literal">False</span>)
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x</span>):
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.fc(x).relu()
+</code></pre>
+<p>直接运行本章的 <code>from_fx</code> 会遇到哪 <strong>3 个问题</strong>？请给出完整的修复方案。</p>
+<p><strong>完整解析</strong>：</p>
+<ol>
+<li><strong><code>bias=False</code> 导致 <code>UnboundLocalError</code></strong>：在 <code>map_nn_linear</code> 中，当 <code>nn_mod.bias is None</code> 时变量 <code>b</code> 未被赋值，但最后一行无条件执行 <code>bb.emit_te(topi.add, y, b)</code>。修复方式为仅在 <code>nn_mod.bias is not None</code> 时发射 <code>topi.add</code>：</li>
+</ol>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">map_nn_linear</span>(<span class="hljs-params">bb, node_map, node, nn_mod</span>):
+    x = node_map[node.args[<span class="hljs-number">0</span>]]
+    w = map_param(nn_mod.weight)
+    y = bb.emit_te(topi.nn.dense, x, w)
+    <span class="hljs-keyword">if</span> nn_mod.bias <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+        b = map_param(nn_mod.bias)
+        y = bb.emit_te(topi.add, y, b)
+    <span class="hljs-keyword">return</span> y
+</code></pre>
+<ol start="2">
+<li><strong>未处理 <code>node.op == &quot;call_method&quot;</code></strong>：<code>self.fc(x).relu()</code> 是张量方法调用，TorchFX 会生成 <code>opcode=&quot;call_method&quot;, target=&quot;relu&quot;</code> 的节点（而非 <code>call_function</code> 或 <code>call_module</code>）。原 <code>from_fx</code> 循环会静默跳过该节点，导致后续 <code>output</code> 节点在 <code>node_map</code> 中查不到键而抛出 <code>KeyError</code>。修复方式为在 <code>from_fx</code> 中新增 <code>call_method_map</code> 分支并注册 <code>&quot;relu&quot;: map_relu</code>：</li>
+</ol>
+<pre><code class="hljs language-python"><span class="hljs-keyword">elif</span> node.op == <span class="hljs-string">&quot;call_method&quot;</span>:
+    node_map[node] = call_method_map[node.target](bb, node_map, node)
+</code></pre>
+<ol start="3">
+<li><strong><code>DataflowVar</code> 逃逸隐患</strong>：在 <code>from_fx</code> 结尾应将 <code>bb.emit_func_output(output, fn_inputs)</code> 修正为 <code>bb.emit_func_output(fn_output, fn_inputs)</code>，确保函数返回的是经由 <code>bb.emit_output</code> 导出的普通 <code>relax.Var</code>，严格满足 Relax SSA <code>well_formed</code> 校验。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>自测思考题 2：在混合编译架构下，如何设计 Transformer MLP（Linear + SiLU + Elementwise Mul + Linear）的派发策略？</summary><div class="details-body"><p><strong>题目</strong>：大语言模型（如 LLaMA）的 SwiGLU FFN 块包含计算：
+\[Y = \left(\text{SiLU}(X W_{\text{gate}}^\top) \odot (X W_{\text{up}}^\top)\right) W_{\text{down}}^\top\]
+假设目标硬件为 NVIDIA GPU，若通过 PyTorch FX 导入为 Relax <code>IRModule</code>，应如何组合高层算子、BYOC 与 TensorIR 实现接近硬件极限的性能？</p>
+<p><strong>完整解析</strong>：</p>
+<ol>
+<li><strong>前端导入（保留高层语义）</strong>：
+<ul>
+<li>将三个 <code>nn.Linear</code> 映射为 <code>bb.emit(relax.op.linear(...))</code>（或合并权重做 <code>gate_up</code> 联合投影）。</li>
+<li>将 <code>F.silu</code> 与逐元素乘 <code>*</code> 映射为 <code>relax.op.nn.silu</code> 与 <code>relax.op.multiply</code>。</li>
+</ul>
+</li>
+<li><strong>图级权重合并与 BYOC 卸载</strong>：
+<ul>
+<li><code>W_gate</code> 与 <code>W_up</code> 共享同一输入 $X$，图优化 Pass 可先在静态图上将二者沿输出维拼接为单个大矩阵 $W_{\text{gate\_up}}$，把两次小 GEMM 合并为一次大 GEMM，提升 GPU SM 利用率与 Tensor Core 算术强度。</li>
+<li>通过 <code>FuseOpsByPattern</code> + <code>RunCodegen</code> 将合并后的 <code>gate_up</code> 投影与最终 <code>down</code> 投影卸载至 <strong>cuBLAS / CUTLASS</strong>（充分利用 Tensor Core 与 FP16/BF16/FP8 硬件加速）。</li>
+</ul>
+</li>
+<li><strong>中间访存密集型算子走 TensorIR 融合</strong>：
+<ul>
+<li>对切分后的 <code>SiLU(gate) * up</code>，执行 <code>LegalizeOps</code> 下沉为 TensorIR，再经 <code>FuseOps</code> + <code>FuseTIR</code> 融合成单个逐元素 GPU Kernel：一次读入 <code>gate</code> 和 <code>up</code>，在寄存器内完成 $\frac{g}{1 + e^{-g}} \cdot u$ 并写出，彻底消除 <code>SiLU</code> 中间结果的显存往返流量。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>自测思考题 3：为什么 <code>bb.emit_te</code> 要求传入的 Relax 变量必须携带完整的 <code>TensorStructInfo</code>？</summary><div class="details-body"><p><strong>题目</strong>：如果我们在 <code>BlockBuilder</code> 中创建的输入变量写成 <code>A = relax.Var(&quot;A&quot;, relax.ObjectStructInfo())</code>（缺失形状和 dtype 信息），再调用 <code>bb.emit_te(te_matmul, A, B)</code> 会发生什么？为什么？</p>
+<p><strong>完整解析</strong>：
+调用会在构建阶段直接报错。原因在于 <code>bb.emit_te</code> 的核心职责是将<strong>计算图级变量桥接到 TensorIR 循环级函数</strong>：</p>
+<ol>
+<li>构造 <code>te.placeholder(shape, dtype)</code> 必须知道输入张量的维度数目（rank）、各维形状表达式（静态整数或符号变量 <code>tir.Var</code>，如 <code>(batch_size, 128)</code>）以及元素数据类型 <code>dtype</code>。</li>
+<li>只有在获知 <code>TensorStructInfo</code> 后，<code>te_matmul</code> 才能通过 <code>A.shape[1] == B.shape[0]</code> 校验矩阵乘法契约，并推导出输出张量的 <code>out_sinfo = R.Tensor((n, m), dtype)</code>，进而为 <code>R.call_dps_packed</code> 填写准确的输出内存描述。</li>
+<li>值得一提的是，Relax 的 <code>TensorStructInfo</code> 支持<strong>符号动态形状（Symbolic Shape）</strong>（例如 <code>(tir.Var(&quot;n&quot;, &quot;int64&quot;), 128)</code>），因此即便 Batch Size 或序列长度在编译期未知，<code>bb.emit_te</code> 依然能够借助符号维度生成支持动态形状的 TensorIR <code>PrimFunc</code>！</li>
+</ol>
+</div></details>
+<h2 id="本章核心要点回顾">本章核心要点回顾</h2>
+<ul>
+<li><strong>TE 编程式建核</strong>：通过 <code>te.placeholder</code> / <code>te.reduce_axis</code> / <code>te.compute</code> + <code>te.create_prim_func</code> 自动生成与形状解耦的 TensorIR；尽量隐藏中间张量以保留内部算子融合空间。</li>
+<li><strong>BlockBuilder 构建 SSA 数据流图</strong>：借助 <code>bb.function</code>、<code>bb.dataflow</code>、<code>bb.emit_te</code>（底层封装 <code>R.call_dps_packed</code>）、<code>bb.emit_output</code>（跨越 <code>DataflowVar</code> 边界）与 <code>bb.emit_func_output</code> 以编程方式组装 <code>IRModule</code>。</li>
+<li><strong>PyTorch FX 拓扑翻译</strong>：利用 <code>fx.symbolic_trace</code> 捕获无控制流计算图，以 <code>node_map</code> 字典按拓扑序将 <code>placeholder</code> / <code>get_attr</code> / <code>call_function</code> / <code>call_module</code> 映射为 Relax 节点，并可复用 <code>tvm.topi</code> 算子库。</li>
+<li><strong>高层语义 + 混合派发</strong>：优先翻译为高层 Relax 内置算子（<code>bb.emit(relax.op.*)</code>），让编译器先完成 BYOC（cuBLAS / CUTLASS）模式匹配卸载，再借由 <code>LegalizeOps</code> + TensorIR 融合/调优兜底处理长尾与自定义算子，达成最佳端到端性能。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../auto-program-optimization/"><span class="pager-dir">← 上一章 (Ch 4)</span><span class="pager-title">自动程序优化与搜索</span></a>
+        <a class="pager-card next" href="../gpu-part1/"><span class="pager-dir">下一章 (Ch 6.1) →</span><span class="pager-title">GPU 硬件加速（上）</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#全局编译地图从框架前端到混合后端派发">全局编译地图：从框架前端到混合后端派发</a></li><li class="toc-h2"><a href="#一tensor-expressionte以数学声明编程式生成-tensorir">一、Tensor Expression（TE）：以数学声明编程式生成 TensorIR</a></li><li class="toc-h3"><a href="#11-从声明式索引方程到-tensorir-循环体">1.1 从声明式索引方程到 TensorIR 循环体</a></li><li class="toc-h3"><a href="#12-算子组合与中间缓冲区buffer的生命周期控制">1.2 算子组合与中间缓冲区（Buffer）的生命周期控制</a></li><li class="toc-h2"><a href="#二relax-blockbuilder增量式构造跨层-irmodule">二、Relax BlockBuilder：增量式构造跨层 IRModule</a></li><li class="toc-h3"><a href="#21-四大核心-api-的底层-ir-语义剖析">2.1 四大核心 API 的底层 IR 语义剖析</a></li><li class="toc-h2"><a href="#三pytorch-fx-计算图捕获与-fromfx-翻译器原理">三、PyTorch FX 计算图捕获与 from_fx 翻译器原理</a></li><li class="toc-h3"><a href="#31-fxsymbolictrace-的工作机制与六类标准节点">3.1 fx.symbolic_trace 的工作机制与六类标准节点</a></li><li class="toc-h3"><a href="#32-通用翻译器-fromfx-的-ssa-映射模式">3.2 通用翻译器 from_fx 的 SSA 映射模式</a></li><li class="toc-h2"><a href="#四fashionmnist-mlp-端到端实战topi-算子库复用与-vm-执行">四、FashionMNIST MLP 端到端实战：TOPI 算子库复用与 VM 执行</a></li><li class="toc-h3"><a href="#41-从手写-te-到复用-tvm-topi-算子库">4.1 从手写 TE 到复用 TVM topi 算子库</a></li><li class="toc-h2"><a href="#五深度扩展从高层-relax-算子到-cublas-cutlass-byoc-混合派发">五、深度扩展：从高层 Relax 算子到 cuBLAS / CUTLASS BYOC 混合派发</a></li><li class="toc-h3"><a href="#51-为什么现代-gpu-编译必须走高层-ir-rightarrow-byoc-tensorir-混合派发">5.1 为什么现代 GPU 编译必须走“高层 IR $\rightarrow$ BYOC + TensorIR 混合派发”？</a></li><li class="toc-h3"><a href="#52-pytorch-fx-rightarrow-relax-high-level-ir-rightarrow-cublas-cutlass-byoc-完整-pass-流水线">5.2 PyTorch FX $\rightarrow$ Relax High-Level IR $\rightarrow$ cuBLAS / CUTLASS BYOC 完整 Pass 流水线</a></li><li class="toc-h3"><a href="#53-三种前端下沉策略的工程权衡矩阵">5.3 三种前端下沉策略的工程权衡矩阵</a></li><li class="toc-h2"><a href="#六放眼完整-mlc-闭环">六、放眼完整 MLC 闭环</a></li><li class="toc-h2"><a href="#七深度自测与工程演练">七、深度自测与工程演练</a></li><li class="toc-h2"><a href="#本章核心要点回顾">本章核心要点回顾</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 2 章（上）：张量程序抽象（TensorIR）基础概念 · 交互精学版 · MLC Book</title>
+  <meta name="description" content="Block、循环轴（S/R）、读写区域与通用算子表示" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../tensor-program/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link active" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 2.1 · 交互精学版</div>
+        <h1 class="chapter-title">第 2 章（上）：张量程序抽象（TensorIR）基础概念</h1>
+        <p class="chapter-subtitle">Block、循环轴（S/R）、读写区域与通用算子表示</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../tensor-program/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在深度学习模型编译栈中，计算图决定了算子之间的宏观数据流，而真正决定硬件算力利用率（峰值 FLOPS 与内存带宽逼近程度）的，是单个算子内部的循环调度与指令映射。本节精学指南围绕<strong>元张量函数（Primitive Tensor Function）</strong>与<strong>张量程序抽象（Tensor Program Abstraction）</strong>展开，在完整覆盖原书概念的基础上，进一步展开 <strong>TensorIR <code>T.block</code> 的空间轴（<code>S</code>）与规约轴（<code>R</code>）形式化不变量</strong>以及<strong>读写区域（<code>T.reads</code> / <code>T.writes</code>）数据依赖分析</strong>，为下一节的矩阵乘实战调度奠定严格的编译器理论基础。</p>
+<h2 id="一元张量函数从黑盒库调用到白盒程序变换">一、元张量函数：从黑盒库调用到白盒程序变换</h2>
+<p>一个完整的神经网络前向推理过程由多个连续的张量计算单元组成。如下图所示，在一个输入形状为 <code>(1, 3072)</code> 的两层多层感知机（MLP）中，<code>linear</code>、<code>add</code>、<code>relu</code> 和 <code>softmax</code> 中的每一个基本计算步骤，都是一个<strong>元张量函数（Primitive Tensor Function）</strong>。</p>
+<figure class="book-figure"><img src="../../assets/images/primitive_tensor_func.png" alt="元张量函数：模型执行中对应单一计算单元的张量函数" loading="lazy" /><figcaption>元张量函数：模型执行中对应单一计算单元的张量函数</figcaption></figure>
+<p>同一个元张量函数在数学语义上完全等价，但在工程系统中可以采用截然不同的抽象层次来实现。以长度为 <code>128</code> 的一维向量加法 <code>add</code> 为例：</p>
+<figure class="book-figure"><img src="../../assets/images/tensor_func_abstractions.png" alt="同一元张量函数（add）的不同抽象与实现形式" loading="lazy" /><figcaption>同一元张量函数（add）的不同抽象与实现形式</figcaption></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">实现抽象层</th>
+<th style="text-align:left">典型形态</th>
+<th style="text-align:left">优点</th>
+<th style="text-align:left">编译器可变换性与局限</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>框架算子库调用</strong></td>
+<td style="text-align:left"><code>torch.add</code>、<code>numpy.add</code></td>
+<td style="text-align:left">开箱即用，底层常由厂商手工调优</td>
+<td style="text-align:left">属于<strong>黑盒函数</strong>：编译器无法穿透函数边界做循环级算子融合（如将 <code>add</code> 融进前驱 <code>linear</code> 或后继 <code>relu</code> 的写回循环）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>高级脚本循环</strong></td>
+<td style="text-align:left">Python <code>for i in range(128): c[i] = a[i] + b[i]</code></td>
+<td style="text-align:left">语义透明、易于原型验证</td>
+<td style="text-align:left">解释器逐迭代动态派发开销巨大，与底层硬件流水线完全隔离</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>底层静态代码</strong></td>
+<td style="text-align:left">C/C++ 循环 + 手写 SIMD 内联汇编</td>
+<td style="text-align:left">直接操控寄存器、缓存行与向量单元</td>
+<td style="text-align:left">为单一硬件与固定形状<strong>硬编码特化</strong>，跨架构（x86 AVX-512 / ARM NEON / NVIDIA GPU）移植与自动调优成本极高</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>张量程序 IR（TensorIR）</strong></td>
+<td style="text-align:left">带有多维缓冲、循环嵌套与显式迭代轴语义的 IR</td>
+<td style="text-align:left">兼具白盒可分析性与底层硬件映射能力</td>
+<td style="text-align:left">可由编译器或自动搜索器通过一系列<strong>等价程序变换原语</strong>系统化生成目标特化代码</td>
+</tr>
+</tbody>
+</table></div>
+<p>机器学习编译（MLC）的核心价值之一，就是把算子从“不可拆解的黑盒库调用”转化为“可程序化变换的白盒张量程序”，针对特定输入形状（workload）和目标硬件微架构生成高度特化的实现：</p>
+<figure class="book-figure"><img src="../../assets/images/tensor_func_transformation.png" alt="元张量函数之间的等价程序变换" loading="lazy" /><figcaption>元张量函数之间的等价程序变换</figcaption></figure>
+<p>观察上图 <code>add</code> 算子左右两侧的等价变换，我们可以直接写出其中的<strong>索引代数与硬件映射关系</strong>：</p>
+<ul>
+<li><strong>原始标量循环</strong>：循环变量 $x \in [0, 128)$ 顺序执行 $128$ 次标量 FP32 加法指令（每次处理 $32\text{ bit}$），仅占用单个 CPU 核心的标量 ALU 流水线。</li>
+<li><strong>索引双射拆分</strong>：将 $x$ 拆分为外层块索引 $x_o \in [0, 32)$ 与内层向量通道索引 $x_i \in [0, 4)$，满足双射恒等式：
+\[x = 4 \cdot x_o + x_i, \quad x_o \in \{0, 1, \dots, 31\},\; x_i \in \{0, 1, 2, 3\}\]</li>
+<li><strong>硬件并行与向量化映射</strong>：
+<ol>
+<li>内层连续 4 个 <code>float32</code> 元素构成的切片 <code>A[xo*4 : xo*4+4]</code>（共 $4 \times 32 = 128\text{ bit}$）被打包进一条 SIMD 向量指令 <code>f32x4.add</code>（对应 x86 SSE <code>addps</code> 或 ARM NEON <code>fadd v.4s</code>），指令发射数直接降至原来的 $1/4$；</li>
+<li>外层 <code>xo</code> 的 32 次迭代标记为 <code>parallel for</code>，可无锁分发至多核 CPU 的多个硬件线程并发执行。</li>
+</ol>
+</li>
+</ul>
+<h2 id="二张量程序抽象的三要素与变换原语">二、张量程序抽象的三要素与变换原语</h2>
+<p>为了在编译器内部统一表达上述“从标量循环到并行向量化代码”的演化过程，我们需要建立<strong>张量程序抽象（Tensor Program Abstraction）</strong>。如下图所示，在 TVM 的 TensorIR（以 TVMScript 语法呈现）中，一个典型的元张量函数由三大核心要素构成：</p>
+<figure class="book-figure"><img src="../../assets/images/tensor_func_elements.png" alt="元张量函数（张量程序）中的典型核心要素" loading="lazy" /><figcaption>元张量函数（张量程序）中的典型核心要素</figcaption></figure>
+<p>将图中的 TVMScript 程序完整写出如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tir <span class="hljs-keyword">as</span> T
+
+<span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">
+    A: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span>],
+    B: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span>],
+    C: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span>],
+</span>):
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;C&quot;</span>):
+            vi = T.axis.spatial(<span class="hljs-number">128</span>, i)
+            C[vi] = A[vi] + B[vi]
+</code></pre>
+<p>三大核心要素在编译器 IR 中的精确职责如下：</p>
+<ol>
+<li><strong>多维缓冲区（Multi-dimensional Buffers，<code>T.Buffer</code>）</strong>：承载输入、输出及中间结果的逻辑多维数组，显式携带<strong>形状（shape）</strong>、<strong>数据类型（dtype）</strong>、<strong>步长（strides）</strong>以及<strong>存储作用域（scope，如 CPU 内存、GPU Global/Shared Memory 或寄存器）</strong>。相比 C 语言的裸指针 <code>float*</code>，多维缓冲区避免了指针算术带来的多维边界信息丢失。</li>
+<li><strong>循环嵌套（Loop Nests，<code>for</code>）</strong>：构成张量程序的执行骨架，决定计算实例的遍历次序与并行层次。每一层循环都带有明确的迭代范围（<code>min</code>, <code>extent</code>）和执行属性（串行 <code>serial</code>、多线程并行 <code>parallel</code>、向量化 <code>vectorized</code>、循环展开 <code>unrolled</code> 或 GPU 线程绑定 <code>thread_binding</code>）。</li>
+<li><strong>计算语句（Compute Statements）与 <code>T.block</code> 封装</strong>：执行具体算术与访存操作的叶子节点。在 TensorIR 中，计算语句被包裹在 <code>with T.block(...)</code> 内，使其逻辑计算语义与外部循环调度解耦。</li>
+</ol>
+<p>基于这一抽象，优化不再是手工重写全新的 C/C++ 文件，而是对同一个 IR 施加一条<strong>有序的程序变换原语链（Sequential Program Transformations）</strong>：</p>
+<figure class="book-figure"><img src="../../assets/images/tensor_func_seq_transform.png" alt="对元张量函数施加一系列程序变换原语" loading="lazy" /><figcaption>对元张量函数施加一系列程序变换原语</figcaption></figure>
+<p>图中的三步变换原语在抽象语法树（AST）上的逐阶演化如下：</p>
+<pre><code class="hljs language-text">[初始 IR]
+for x in range(128):                        # 1 层串行标量循环，迭代次数 = 128
+    C[x] = A[x] + B[x]
+
+        │  原语 1: xo, xi = split(x, factor=4)
+        ▼  （索引双射替换: x -&gt; xo * 4 + xi）
+
+for xo in range(32):
+    for xi in range(4):
+        C[xo * 4 + xi] = A[xo * 4 + xi] + B[xo * 4 + xi]
+
+        │  原语 2: parallelize(xo)
+        ▼  （标注外层循环为多线程并行）
+
+parallel for xo in range(32):
+    for xi in range(4):
+        C[xo * 4 + xi] = A[xo * 4 + xi] + B[xo * 4 + xi]
+
+        │  原语 3: vectorize(xi)
+        ▼  （将内层定长 4 连续访存降级为 128-bit SIMD 向量指令）
+
+parallel for xo in range(32):
+    C[xo*4 : xo*4+4] = f32x4.add(A[xo*4 : xo*4+4], B[xo*4 : xo*4+4])
+</code></pre>
+<div class="callout"><p><strong>关键洞察：为什么变换原语必须是“保语义（Semantics-Preserving）”的？</strong>
+自动程序优化（如 TVM MetaSchedule）需要在数千乃至数万个候选变换序列中高速搜索最优调度。如果每一次变换都需要编译运行并通过数值对比来猜测正确性，搜索成本将完全失控。因此，IR 必须在<strong>语法与类型系统层面</strong>携带足够的结构信息，使得编译器能在 $O(1)$ 或静态分析时间内严格证明某条变换原语不会破坏程序语义。</p>
+</div>
+<h2 id="三核心深入tensorir-tblock-的空间轴s与规约轴r不变量">三、核心深入：TensorIR <code>T.block</code> 的空间轴（<code>S</code>）与规约轴（<code>R</code>）不变量</h2>
+<p>通用编程语言（如 C/C++）的循环变换长期受限于一个根本难题：<strong>循环携带依赖（Loop-Carried Dependency）与指针别名（Pointer Aliasing）的静态判定极为困难</strong>。例如，若函数签名仅为 <code>void add(float* a, float* b, float* c)</code>，C 编译器无法先验排除 <code>c</code> 与 <code>a + 1</code> 内存重叠的可能，因此不敢随意并行化或重排循环。</p>
+<p>TensorIR 的突破在于引入了<strong>额外结构信息（Extra Structure）</strong>——通过 <code>T.block</code> 将计算体与外部循环隔离，并在 Block 头部显式声明每个逻辑迭代轴的类型与绑定关系：</p>
+<figure class="book-figure"><img src="../../assets/images/tensor_func_iteration.png" alt="迭代轴属性作为张量程序的额外结构信息" loading="lazy" /><figcaption>迭代轴属性作为张量程序的额外结构信息</figcaption></figure>
+<p>如图所示，<code>vi = T.axis.spatial(128, i)</code> 声明了三个编译期不变量：</p>
+<ol>
+<li><strong>逻辑定义域</strong>：Block 内部坐标 <code>vi</code> 的完整值域为 $[0, 128)$；</li>
+<li><strong>绑定映射</strong>：外部循环表达式 <code>i</code> 被绑定到内部坐标 <code>vi</code>（执行 <code>split</code> 后该绑定自动更新为 <code>xo * 4 + xi</code>，而计算体 <code>C[vi] = A[vi] + B[vi]</code> 保持纹丝不动）；</li>
+<li><strong>迭代轴语义属性</strong>：<code>spatial</code> 明确告知编译器，不同 <code>vi</code> 之间不存在跨迭代数据依赖。</li>
+</ol>
+<p>在实际深度学习算子中（如 GEMM、Conv2D、LayerNorm、Attention），并非所有迭代轴都是彼此独立的。TensorIR 将 <code>T.block</code> 的核心迭代轴划分为两大类：<strong>空间轴（Spatial Axis，记作 <code>S</code>）</strong>与<strong>规约轴（Reduction Axis，记作 <code>R</code>）</strong>。以矩阵乘法 $C_{M \times N} = A_{M \times K} \cdot B_{K \times N}$ 的标准 TensorIR 表示为例：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">matmul</span>(<span class="hljs-params">
+    A: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span>],
+    B: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span>],
+    C: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span>],
+</span>):
+    <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;C&quot;</span>):
+            vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+            <span class="hljs-comment"># 等价于:</span>
+            <span class="hljs-comment"># vi = T.axis.spatial(128, i)</span>
+            <span class="hljs-comment"># vj = T.axis.spatial(128, j)</span>
+            <span class="hljs-comment"># vk = T.axis.reduce(128, k)</span>
+            <span class="hljs-keyword">with</span> T.init():
+                C[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+            C[vi, vj] = C[vi, vj] + A[vi, vk] * B[vk, vj]
+</code></pre>
+<p>下面我们从数学集合与编译器不变量的角度，严格剖析 <code>S</code> 轴与 <code>R</code> 轴的本质差异。</p>
+<h3 id="1-空间轴spatial-axis-s的形式化不变量">1. 空间轴（Spatial Axis, <code>S</code>）的形式化不变量</h3>
+<p>设 Block $B$ 的某一条空间轴为 $v_s \in [0, D_s)$，固定其余所有轴的值。记某次迭代 $v_s$ 所读取的缓冲区元素集合为 $R(v_s)$，写入的缓冲区元素集合为 $W(v_s)$。空间轴必须满足以下两条核心不变量：</p>
+<ol>
+<li><strong>写入目标严格互斥（Write Disjointness）</strong>：
+\[W(v_s) \cap W(v_s') = \emptyset, \quad \forall\, v_s, v_s' \in [0, D_s),\; v_s \neq v_s'\]
+即不同迭代绝不会写入同一个内存地址，天然不存在<strong>输出依赖（WAW）</strong>与写竞争（Data Race）。</li>
+<li><strong>无跨迭代读写流依赖（No Loop-Carried Flow/Anti-Dependency）</strong>：
+\[R(v_s') \cap W(v_s) = \emptyset, \quad \forall\, v_s \neq v_s'\]
+即迭代 $v_s$ 产生的输出不会被同一 Block 内的另一迭代 $v_s'$ 读取，也不存在覆盖另一迭代待读数据的冲突。</li>
+</ol>
+<p><strong>编译器合法性推论</strong>：只要变换后的循环嵌套对空间域 $[0, D_s)$ 构成<strong>双射覆盖（每个点恰好访问一次）</strong>，任何不破坏外部生产者-消费者依赖的 <code>split</code>、<code>fuse</code>、<code>reorder</code>、<code>parallel</code>、<code>vectorize</code>、<code>unroll</code> 或 GPU <code>bind(&quot;blockIdx.x&quot; / &quot;threadIdx.x&quot;)</code> 都是<strong>无条件语义等价的</strong>。</p>
+<h3 id="2-规约轴reduction-axis-r的形式化不变量">2. 规约轴（Reduction Axis, <code>R</code>）的形式化不变量</h3>
+<p>设 Block $B$ 的某一条规约轴为 $v_r \in [0, D_r)$，固定所有空间轴 $(v_i, v_j)$。此时所有规约迭代都在向<strong>完全相同的输出地址</strong>执行累加更新：</p>
+<p>\[W(v_r) = W(v_r') = \{C[v_i, v_j]\}, \quad \forall\, v_r, v_r' \in [0, D_r)\]</p>
+<p>且迭代 $v_r$ 的写操作直接流入后续迭代的读操作（$C[v_i, v_j] \in W(v_r) \cap R(v_r')$）。因此规约轴同时携带 <strong>RAW（写后读）</strong>、<strong>WAR（读后写）</strong> 与 <strong>WAW（写后写）</strong> 三重循环携带依赖。它之所以仍然允许部分重排与优化，依赖的是以下三条结构不变量：</p>
+<ol>
+<li><strong>代数幺半群性质（Associative &amp; Commutative Monoid）</strong>：更新算子 $\oplus$（如 <code>+</code>、<code>max</code>）在数学上满足结合律与交换律（浮点编译中在允许有限舍入误差的前提下视为可重排），并具有与 <code>with T.init():</code> 对应的单位元 $e$（加法为 <code>0</code>，最大值为 $-\infty$）。</li>
+<li><strong>初始化先行约束（Init-Before-Update Invariant）</strong>：<code>with T.init():</code> 块在语义上等价于条件分支 <code>if (vk == 0) { C[vi, vj] = 0; }</code>（更严格地说，在所有规约轴均处于初始值 $v_{r_1} = \dots = v_{r_m} = 0$ 时执行一次）。若尚未调用 <code>decompose_reduction</code> 将初始化拆分为独立 Block，则外部循环变换<strong>不得破坏初始化先于一切更新执行的偏序</strong>，且规约循环不能被随意拆开以致丢失初始化触发条件。</li>
+<li><strong>写入互斥被破坏 $\Rightarrow$ 禁止直接并行</strong>：若直接对 <code>R</code> 轴标注 <code>parallel</code>，多个线程将并发执行 <code>load C[vi, vj] -&gt; add -&gt; store C[vi, vj]</code>，触发典型的<strong>非原子读-改-写数据竞争（Lost Update）</strong>。要对规约轴实现并行，必须借助专门的变换原语：
+<ul>
+<li><strong><code>rfactor</code>（规约因子化）</strong>：将 <code>R</code> 轴拆为 <code>(r_o, r_i)</code>，为每个 <code>r_o</code> 分配独立的部分和缓冲区 <code>C_rf[vi, vj, r_o]</code>，从而把 <code>r_o</code> 转化为可并行的空间轴，再追加第二个规约 Block 对 <code>C_rf</code> 汇总；</li>
+<li><strong><code>decompose_reduction</code>（规约初始化分离）</strong>：将 <code>with T.init():</code> 提前拆成只包含 <code>S</code> 轴的独立初始化 Block <code>C_init</code>，解除初始化与主累加循环的耦合，使内层空间轴（如 <code>j1</code>）能够安全穿过 <code>k</code> 轴并向量化。</li>
+</ul>
+</li>
+</ol>
+<h3 id="3-s-轴与-r-轴不变量与合法变换速查表">3. <code>S</code> 轴与 <code>R</code> 轴不变量与合法变换速查表</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">维度 / 变换原语</th>
+<th style="text-align:left">空间轴 <code>T.axis.spatial</code> (<code>S</code>)</th>
+<th style="text-align:left">规约轴 <code>T.axis.reduce</code> (<code>R</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>写集合关系</strong></td>
+<td style="text-align:left">$\forall v \neq v',\; W(v) \cap W(v') = \emptyset$</td>
+<td style="text-align:left">$\forall v, v',\; W(v) = W(v')$（共享同一累加位置）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>循环携带依赖</strong></td>
+<td style="text-align:left">无（RAW / WAR / WAW 均不存在）</td>
+<td style="text-align:left">存在（依赖累加更新链 + <code>T.init()</code> 先行约束）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>split</code> / <code>fuse</code></strong></td>
+<td style="text-align:left">任意合法拆分与同类型融合</td>
+<td style="text-align:left">允许拆分；通常仅与同 Block 其他 <code>R</code> 轴融合</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>reorder</code>（跨轴重排）</strong></td>
+<td style="text-align:left">任意重排（只要满足外层生产者-消费者依赖）</td>
+<td style="text-align:left">可与 <code>S</code> 轴交错（如 <code>(i, j0, k, j1)</code>），前提是 <code>T.init()</code> 语义或分离后的初始化 Block 仍先于累加执行</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>parallel</code> / <code>bind(threadIdx)</code></strong></td>
+<td style="text-align:left"><strong>直接合法</strong>（无写冲突）</td>
+<td style="text-align:left"><strong>直接非法</strong>（会引发 Data Race；需经 <code>rfactor</code> 或跨线程 Warp/Block 归约）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>vectorize</code></strong></td>
+<td style="text-align:left"><strong>直接合法</strong>（要求连续访存与定长范围）</td>
+<td style="text-align:left">不可直接对单地址做 SIMD 写；需先拆分并归约到寄存器累加器</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="四深度剖析读写区域treads-twrites与数据依赖分析">四、深度剖析：读写区域（<code>T.reads</code> / <code>T.writes</code>）与数据依赖分析</h2>
+<p>单个 <code>T.block</code> 内部的迭代安全性由 <code>S</code>/<code>R</code> 轴不变量保证；而当程序包含<strong>多个 Block（例如 <code>add</code> 后接 <code>relu</code>，或矩阵乘后接偏置与激活）</strong>，或者编译器试图执行跨 Block 融合（<code>compute_at</code> / <code>reverse_compute_at</code>）与内存层级缓存（<code>cache_read</code> / <code>cache_write</code>）时，编译器如何自动验证这些跨 Block 变换是否安全？</p>
+<p>答案正是 TensorIR 中每个 Block 都会显式或自动推导维护的<strong>缓冲区读写区域（Buffer Access Regions）</strong>：<code>T.reads(...)</code> 与 <code>T.writes(...)</code>。</p>
+<h3 id="1-缓冲区区域与整数区间聚合">1. 缓冲区区域与整数区间聚合</h3>
+<p>在 TensorIR 中，每一个 <code>T.block</code> 不仅包含计算体，还包含其访问切片声明。对于前面矩阵乘中的 Block <code>&quot;C&quot;</code>，其完整展开的读写区域声明如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;C&quot;</span>):
+    vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+    T.reads(A[vi, vk], B[vk, vj])
+    T.writes(C[vi, vj])
+    <span class="hljs-keyword">with</span> T.init():
+        C[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+    C[vi, vj] = C[vi, vj] + A[vi, vk] * B[vk, vj]
+</code></pre>
+<blockquote>
+<p><strong>注意</strong>：在累加语句 <code>C[vi, vj] = C[vi, vj] + ...</code> 中，<code>C[vi, vj]</code> 属于规约更新目标，在 <code>T.init()</code> 的完整规约语义下，该 Block 从外部视角只向 <code>C[vi, vj]</code> 产生最终写输出，不依赖于进入 Block 之前 <code>C[vi, vj]</code> 的旧值，因此 <code>T.reads</code> 中不包含 <code>C[vi, vj]</code>（仅当调用 <code>decompose_reduction</code> 拆出独立更新 Block <code>C_update</code> 后，<code>C_update</code> 才同时声明读与写 <code>C[vi, vj]</code>）。</p>
+</blockquote>
+<p>当编译器站在某一层外部循环的视角分析子树时，会使用<strong>整数区间算术（Integer Set / Range Relaxation）</strong>把内层循环变量的值域代入缓冲区下标表达式，求出整个循环子树覆盖的多维凸包切片（Buffer Region）。例如，对于分块后的 <code>add</code> 循环：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> xo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">32</span>):
+    <span class="hljs-keyword">for</span> xi <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+        <span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;C&quot;</span>):
+            vi = T.axis.spatial(<span class="hljs-number">128</span>, xo * <span class="hljs-number">4</span> + xi)
+            T.reads(A[vi], B[vi])
+            T.writes(C[vi])
+            C[vi] = A[vi] + B[vi]
+</code></pre>
+<p>在外层循环 <code>xo</code> 的单次迭代体内，聚合 <code>xi in [0, 4)</code> 得到的区域为：
+\[\mathcal{R}_{x_o}(A) = \bigcup_{x_i \in [0, 4)} \{A[4 x_o + x_i]\} = A[4 x_o : 4 x_o + 4]\]
+\[\mathcal{W}_{x_o}(C) = \bigcup_{x_i \in [0, 4)} \{C[4 x_o + x_i]\} = C[4 x_o : 4 x_o + 4]\]</p>
+<p>这正是编译器能够安全把内层 <code>xi</code> 降级为连续 <code>f32x4</code> 向量访存的直接数学依据（区域长度为 4、步长为 1、无空洞）。</p>
+<h3 id="2-基于-bernstein-条件的跨-block-数据依赖判定">2. 基于 Bernstein 条件的跨 Block 数据依赖判定</h3>
+<p>对于程序中的两个 Block（生产者 $B_1$ 与消费者 $B_2$），记其读写区域分别为 $(\mathcal{R}_1, \mathcal{W}_1)$ 与 $(\mathcal{R}_2, \mathcal{W}_2)$。TensorIR 依据经典的 <strong>Bernstein 数据依赖条件</strong>自动构建 Block 依赖图（Block Dependency Graph）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">依赖类型</th>
+<th style="text-align:left">集合交集判定条件</th>
+<th style="text-align:left">编译语义与变换约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>真依赖 / 流依赖（RAW, Flow）</strong></td>
+<td style="text-align:left">$\mathcal{W}_1 \cap \mathcal{R}_2 \neq \emptyset$</td>
+<td style="text-align:left">$B_2$ 消费 $B_1$ 产生的数据。任何调度变换（包括算子融合）都必须保证：在 $B_2$ 读取任意元素之前，$B_1$ 对该元素的<strong>全部规约更新</strong>已彻底完成</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>反依赖（WAR, Anti）</strong></td>
+<td style="text-align:left">$\mathcal{R}_1 \cap \mathcal{W}_2 \neq \emptyset$</td>
+<td style="text-align:left">$B_2$ 覆写 $B_1$ 需要读取的缓冲区。变换不得让 $B_2$ 的写入提前到 $B_1$ 读取完成之前（原地复用缓冲区时尤为关键）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>输出依赖（WAW, Output）</strong></td>
+<td style="text-align:left">$\mathcal{W}_1 \cap \mathcal{W}_2 \neq \emptyset$</td>
+<td style="text-align:left">两者写入同一缓冲区区域。变换不得颠倒最终写入顺序，且禁止在不隔离缓冲区的情况下并行执行</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="3-实例演练读写区域如何指导-add-relu-算子融合">3. 实例演练：读写区域如何指导 <code>add + relu</code> 算子融合</h3>
+<p>考虑图 1 中的连续两个元张量函数：<code>Y = A + B</code>（Block $B_1$）与 <code>Z = relu(Y)</code>（Block $B_2$）：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">add_relu</span>(<span class="hljs-params">
+    A: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span>],
+    B: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span>],
+    Z: T.Buffer[(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span>],
+</span>):
+    Y = T.alloc_buffer((<span class="hljs-number">128</span>,), <span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-comment"># 阶段 1: 完整计算 Y[0:128] 并写回主存</span>
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;Y&quot;</span>):
+            vi = T.axis.spatial(<span class="hljs-number">128</span>, i)
+            T.reads(A[vi], B[vi])
+            T.writes(Y[vi])
+            Y[vi] = A[vi] + B[vi]
+    <span class="hljs-comment"># 阶段 2: 从主存重新读回 Y[0:128] 计算 Z[0:128]</span>
+    <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;Z&quot;</span>):
+            vj = T.axis.spatial(<span class="hljs-number">128</span>, j)
+            T.reads(Y[vj])
+            T.writes(Z[vj])
+            Z[vj] = T.<span class="hljs-built_in">max</span>(Y[vj], T.float32(<span class="hljs-number">0</span>))
+</code></pre>
+<p>若我们将 <code>Z</code> 的循环拆分 <code>jo, ji = split(j, 4)</code>，并调用 <code>compute_at(block_Y, jo)</code> 将生产者 <code>Y</code> 融合进消费者 <code>Z</code> 的外层循环 <code>jo</code> 内部，TensorIR 编译器会自动执行如下三步区域推导：</p>
+<pre><code class="hljs language-text">Step 1: 聚合消费者 Z 在循环 jo 作用域内的读区域
+        R_jo(Z) = U_{ji in [0,4)} { Y[4*jo + ji] } = Y[4*jo : 4*jo + 4]
+
+Step 2: 依据 RAW 区域覆盖条件，反推生产者 Y 所需的最小写区域
+        要求:  R_jo(Z) ⊆ W_jo(Y)   ==&gt;   Y[4*jo : 4*jo + 4] ⊆ W_jo(Y)
+
+Step 3: 自动重构生产者 Y 的内层循环域并缩减中间缓冲区 Y 的物理分配（Compact Buffer）
+        for jo in range(32):
+            for yi in range(4):                  # 仅计算本块需要的 4 个元素
+                Y_local[yi] = A[4*jo + yi] + B[4*jo + yi]
+            for ji in range(4):                  # 紧接着从寄存器/L1 命中读取
+                Z[4*jo + ji] = max(Y_local[ji], 0)
+</code></pre>
+<p>从内存带宽角度看，原始两阶段程序对中间张量 <code>Y</code> 产生了一次完整的 Global/DRAM 写出与读回（$2 \times 128 \times 4 = 1024\text{ B}$ 的额外访存）；经过基于读写区域的 <code>compute_at</code> 融合与缓冲区紧缩后，<code>Y</code> 从全局内存彻底消失，仅保留在大小为 <code>4</code> 个 <code>float32</code>（刚好装入一个 128-bit 向量寄存器）的局部暂存中。</p>
+<div class="callout"><p><strong>架构级总结：TensorIR 设计哲学的闭环</strong>
+本节的四个概念环环相扣，共同构成了现代机器学习编译器的底层基石：</p>
+<ol>
+<li><strong>多维缓冲区 + 循环嵌套 + 计算语句</strong>提供了贴近硬件的表达力；</li>
+<li><strong><code>T.block</code> 隔离机制</strong>把“算什么（逻辑坐标下的计算体）”和“怎么算（外部循环形态与硬件绑定）”彻底解耦；</li>
+<li><strong>空间轴（<code>S</code>）与规约轴（<code>R</code>）不变量</strong>给出了单 Block 内部重排、并行与向量化的充要安全边界；</li>
+<li><strong><code>T.reads</code> / <code>T.writes</code> 读写区域</strong>给出了多 Block 之间依赖分析、算子融合与缓冲区紧缩的自动化数学工具。</li>
+</ol>
+</div>
+<h2 id="五本节核心回顾与深度自测">五、本节核心回顾与深度自测</h2>
+<p>本节核心要点回顾：</p>
+<ul>
+<li><strong>元张量函数</strong>是模型执行中的单一计算单元，MLC 编译流程可对其底层实现进行针对性变换。</li>
+<li><strong>张量程序抽象</strong>由多维缓冲区、循环嵌套与计算语句三要素组成，支持通过 <code>split</code>、<code>parallelize</code>、<code>vectorize</code> 等程序变换原语实施等价改写。</li>
+<li><strong>额外结构信息</strong>（<code>T.block</code> 的 <code>S</code>/<code>R</code> 迭代轴属性与读写区域）虽不直接参与标量解释执行，却是编译器自动验证变换合法性、执行跨算子融合与开展自动性能搜索的基石。</li>
+</ul>
+<details class="problem-details"><summary>思考题 1：为什么前缀和循环不能标注为 <code>T.axis.spatial</code>？</summary><div class="details-body"><p><strong>问题</strong>：考虑一维前缀和（Prefix Sum / Scan）计算：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-number">128</span>):
+    A[i] = A[i - <span class="hljs-number">1</span>] + B[i]
+</code></pre>
+<p>如果我们在 TensorIR 中错误地将 <code>i</code> 映射为 <code>vi = T.axis.spatial(127, i)</code>，并进一步施加 <code>parallelize(i)</code>，会破坏空间轴的哪一条数学不变量？在实际硬件上执行会产生什么后果？</p>
+<p><strong>深度推导与解答</strong>：</p>
+<ol>
+<li><strong>破坏的不变量</strong>：考察相邻两次迭代 $v_s = k$ 与 $v_s' = k + 1$：
+<ul>
+<li>迭代 $k$ 的写集合为 $W(k) = \{A[k]\}$；</li>
+<li>迭代 $k + 1$ 的读集合为 $R(k + 1) = \{A[k], B[k + 1]\}$。
+两者交集为：
+\[W(k) \cap R(k + 1) = \{A[k]\} \neq \emptyset\]
+因此存在严格的<strong>循环携带写后读流依赖（Loop-Carried RAW Dependency）</strong>，直接违背空间轴“跨迭代无流依赖”的不变量（尽管它的写集合 $W(k) \cap W(k+1) = \emptyset$ 是互斥的！）。</li>
+</ul>
+</li>
+<li><strong>硬件执行后果</strong>：一旦施加 <code>parallelize(i)</code>，不同 CPU 线程将并发执行不同范围的 <code>i</code>。负责迭代 $k+1$ 的线程极有可能在迭代 $k$ 尚未写回新值 <code>A[k]</code> 之前就读到了 <code>A[k]</code> 的初始旧值，导致输出完全错误且结果随线程调度呈现非确定性。</li>
+<li><strong>正确做法</strong>：前缀和属于串行扫描依赖（Scan），在 TensorIR 中不能直接标为 <code>spatial</code> 并行，而需要通过算法级改写（如 Blelloch/Hillis-Steele 并行树形归约扫描）将其重构为多层满足空间独立性的阶段性 Block。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 2：矩阵乘 <code>(i, j, k)</code> 重排为 <code>(i, k, j)</code> 为何合法，而直接 <code>parallelize(k)</code> 为何非法？</summary><div class="details-body"><p><strong>问题</strong>：对于矩阵乘 <code>C[vi, vj] = C[vi, vj] + A[vi, vk] * B[vk, vj]</code>（其中 <code>vi, vj</code> 为 <code>S</code> 轴，<code>vk</code> 为 <code>R</code> 轴，<code>with T.init(): C[vi, vj] = 0</code>），结合轴不变量与读写依赖证明：</p>
+<ol>
+<li>将循环顺序从 <code>(i, j, k)</code> 重排为 <code>(i, k, j)</code>（配合初始化分离）为何语义等价？</li>
+<li>为什么不能直接执行 <code>sch.parallel(k)</code>？</li>
+</ol>
+<p><strong>深度推导与解答</strong>：</p>
+<ol>
+<li><strong><code>(i, j, k)</code> $\to$ <code>(i, k, j)</code> 的合法性</strong>：
+<ul>
+<li>将 <code>with T.init()</code> 通过 <code>decompose_reduction</code> 拆分为独立的初始化 Block <code>for i, j: C[i, j] = 0</code> 后，主更新循环体变为纯累加 <code>C[i, j] += A[i, k] * B[k, j]</code>。</li>
+<li>考察固定 <code>i</code> 下内层 <code>(j, k)</code> 的交换：对于任意不同的 $j_1 \neq j_2$，其写地址 $C[i, j_1] \neq C[i, j_2]$ 互斥（空间轴性质）；对于任意固定的 $j$，不同的 $k$ 仍严格按照 $k = 0, 1, \dots, K-1$ 的升序依次累加到 $C[i, j]$！也就是说，不仅满足了加法交换/结合律，连<strong>每个元素的累加次序都与原始 <code>(i, j, k)</code> 完全一致</strong>（甚至连浮点舍入误差都完全相同）。</li>
+<li>同时在硬件微架构上，<code>(i, k, j)</code> 让内层最紧密的循环 <code>j</code> 沿 <code>B[k, j]</code> 和 <code>C[i, j]</code> 的行主序连续访存，大幅消除 L1 Cache Miss 并释放 SIMD 向量化机会。</li>
+</ul>
+</li>
+<li><strong>直接 <code>parallel(k)</code> 的非法性</strong>：
+<ul>
+<li><code>k</code> 绑定到规约轴 <code>vk</code> (<code>R</code>)，不同迭代 $k_1 \neq k_2$ 的写集合完全重合：
+\[W(k_1) \cap W(k_2) = \{C[i, j]\} \neq \emptyset\]</li>
+<li>多线程同时对同一地址 $C[i, j]$ 执行非原子 <code>load -&gt; fma -&gt; store</code> 必然产生 WAW 与 RAW 竞态（丢失更新）。若需在 <code>K</code> 维度并行（如 Split-K GEMM），必须使用 <code>rfactor</code> 引入额外缓冲维度 <code>C_rf[i, j, ko]</code>，把外层 <code>ko</code> 转为空间轴后再二次规约。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 3：用读写区域分析推导 1D 滑窗算子融合的 Halo 边界效应</summary><div class="details-body"><p><strong>问题</strong>：考虑一个带有空间滑窗依赖的两阶段张量程序：</p>
+<ul>
+<li>Block $B_1$（生产者）：<code>T[i] = A[i] + B[i]</code>，其中 $i \in [0, 128)$；</li>
+<li>Block $B_2$（消费者）：<code>C[j] = T[j] + T[j + 1]</code>，其中 $j \in [0, 127)$。</li>
+</ul>
+<p>现在将消费者循环按步长 4 拆分为 <code>jo, ji = split(j, 4)</code>（即 <code>j = 4 * jo + ji</code>），并将生产者 Block $B_1$ 通过 <code>compute_at</code> 融合到外层循环 <code>jo</code> 内部。请用 <code>T.reads</code> / <code>T.writes</code> 区域推导：在单次 <code>jo</code> 迭代中，生产者 $B_1$ 需要计算 <code>T</code> 的多大区域？会产生多少冗余计算？</p>
+<p><strong>深度推导与解答</strong>：</p>
+<ol>
+<li><strong>聚合消费者在 <code>jo</code> 内的读区域</strong>：
+消费者每次执行访问 <code>T[j]</code> 与 <code>T[j + 1]</code>，即区域 <code>T[j : j + 2]</code>。将 $j = 4 j_o + j_i$（其中 $j_i \in [0, 4)$）代入并求并集：
+\[\mathcal{R}_{j_o}(B_2) = \bigcup_{j_i \in \{0, 1, 2, 3\}} \{T[4 j_o + j_i],\; T[4 j_o + j_i + 1]\} = T[4 j_o : 4 j_o + 5]\]
+（注意当到达右边界 $4 j_o + 4 \ge 128$ 时，编译器会自动加 <code>T.min</code> 裁剪防越界）。</li>
+<li><strong>反推生产者的最小写区域</strong>：
+为满足 RAW 覆盖条件 $\mathcal{R}_{j_o}(B_2) \subseteq \mathcal{W}_{j_o}(B_1)$，融合后的生产者 $B_1$ 在每次 <code>jo</code> 迭代中必须计算长度为 <strong>5</strong>（而非 4！）的切片 <code>T[4*jo : 4*jo + 5]</code>，多出的 1 个边界元素 <code>T[4*jo + 4]</code> 即为典型的 <strong>Halo（光环/重叠边界）区域</strong>。</li>
+<li><strong>冗余计算与访存权衡</strong>：
+<ul>
+<li>每个 <code>jo</code> 块（共 32 个块，除末尾块外）都会与下一个块重叠计算 1 个边界元素 <code>T[4*jo + 4]</code>，总冗余计算比例约为 $1/4 = 25\%$；</li>
+<li>作为回报，原本需要完整写入并重读主存的中间数组 <code>T[128]</code> 被紧缩为仅占 5 个 <code>float32</code>（20 字节）的片上寄存器/L1 局部缓冲，完全消除了主存往返带宽开销。在内存带宽受限（Memory-Bound）的现代 CPU/GPU 上，这种<strong>用少量冗余算力换取大幅 DRAM 流量削减</strong>的策略正是算子融合与 Halo 分块（Tile-and-Fuse）的核心收益来源。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../introduction/"><span class="pager-dir">← 上一章 (Ch 1)</span><span class="pager-title">机器学习编译导论</span></a>
+        <a class="pager-card next" href="../tensor-case-study/"><span class="pager-dir">下一章 (Ch 2.2) →</span><span class="pager-title">TensorIR 变换与实战案例</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一元张量函数从黑盒库调用到白盒程序变换">一、元张量函数：从黑盒库调用到白盒程序变换</a></li><li class="toc-h2"><a href="#二张量程序抽象的三要素与变换原语">二、张量程序抽象的三要素与变换原语</a></li><li class="toc-h2"><a href="#三核心深入tensorir-tblock-的空间轴s与规约轴r不变量">三、核心深入：TensorIR T.block 的空间轴（S）与规约轴（R）不变量</a></li><li class="toc-h3"><a href="#1-空间轴spatial-axis-s的形式化不变量">1. 空间轴（Spatial Axis, S）的形式化不变量</a></li><li class="toc-h3"><a href="#2-规约轴reduction-axis-r的形式化不变量">2. 规约轴（Reduction Axis, R）的形式化不变量</a></li><li class="toc-h3"><a href="#3-s-轴与-r-轴不变量与合法变换速查表">3. S 轴与 R 轴不变量与合法变换速查表</a></li><li class="toc-h2"><a href="#四深度剖析读写区域treads-twrites与数据依赖分析">四、深度剖析：读写区域（T.reads / T.writes）与数据依赖分析</a></li><li class="toc-h3"><a href="#1-缓冲区区域与整数区间聚合">1. 缓冲区区域与整数区间聚合</a></li><li class="toc-h3"><a href="#2-基于-bernstein-条件的跨-block-数据依赖判定">2. 基于 Bernstein 条件的跨 Block 数据依赖判定</a></li><li class="toc-h3"><a href="#3-实例演练读写区域如何指导-add-relu-算子融合">3. 实例演练：读写区域如何指导 add + relu 算子融合</a></li><li class="toc-h2"><a href="#五本节核心回顾与深度自测">五、本节核心回顾与深度自测</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

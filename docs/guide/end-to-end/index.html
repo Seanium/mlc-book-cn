@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 3 章（上）：端到端模型执行与 Relax IRModule 跨层抽象 · 交互精学版 · MLC Book</title>
+  <meta name="description" content="计算图（Relax）+ 张量程序（TensorIR）+ 外部库（call_dps_packed）统一表示" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../end-to-end/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link active" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 3.1 · 交互精学版</div>
+        <h1 class="chapter-title">第 3 章（上）：端到端模型执行与 Relax IRModule 跨层抽象</h1>
+        <p class="chapter-subtitle">计算图（Relax）+ 张量程序（TensorIR）+ 外部库（call_dps_packed）统一表示</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../end-to-end/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本精学指南深入拆解 <strong>MLC 端到端模型执行</strong>的核心工程架构：以 FashionMNIST 两层全连接网络为基准载体，剖析 TVM <strong><code>IRModule</code> 跨层统一抽象</strong>（高层 Relax 计算图 + 底层 TensorIR 元张量函数 + 外部库函数）、<strong><code>call_dps_packed</code> 与目标传递风格（Destination-Passing Style, DPS）的内存复用机理</strong>、<strong>Dataflow Block 副作用隔离语义</strong>、<strong>DLPack 零拷贝跨框架交互</strong>，以及<strong>参数绑定与编译期全图变换地图</strong>。</p>
+<h2 id="1-宏观定位从单个元张量函数到端到端-irmodule">1. 宏观定位：从单个元张量函数到端到端 <code>IRModule</code></h2>
+<figure class="book-figure"><img src="../../assets/images/tensor_func_linear_relu.png" alt="Linear ReLU 变换示意图" loading="lazy" /><figcaption>Linear ReLU 变换示意图</figcaption></figure>
+<p>上一章聚焦于单个算子（如矩阵乘、ReLU）在循环级与缓存级的表示与调度变换；本章将视角拉升至<strong>完整神经网络的端到端执行（End-to-End Execution）</strong>。MLC 关注的两个核心命题在这里得到了统一升级：</p>
+<ol>
+<li><strong>多层次抽象（Multi-Level Abstraction）</strong>：如何用一套统一的数据结构同时表示“算子间的数据流依赖（计算图）”与“算子内的循环调度（张量程序）”？</li>
+<li><strong>跨层等价变换（Cross-Layer Transformation）</strong>：如何在计算图级（算子融合、常量绑定、内存规划、外部库下沉）与张量程序级（循环切分、并行、向量化）之间协同优化？</li>
+</ol>
+<h3 id="11-基准模型fashionmnist-两层-mlp-的精确算力与存储账本">1.1 基准模型：FashionMNIST 两层 MLP 的精确算力与存储账本</h3>
+<figure class="book-figure"><img src="../../assets/images/e2e_fashionmnist_mlp_model.png" alt="FashionMNIST MLP 模型结构图" loading="lazy" /><figcaption>FashionMNIST MLP 模型结构图</figcaption></figure>
+<p>本章使用一个省略末尾 Softmax（直接对未归一化 Logits 取 <code>argmax</code>）的两层全连接网络对 $28\times 28$ 灰度图像分类（10 类）。对单样本输入 $X \in \mathbb{R}^{1\times 784}$（FP32，每元素 $4\text{ B}$），三步计算的维度、浮点运算量与张量体积如下：</p>
+<p>\[
+\begin{aligned}
+\text{lv}_0 &= X W_0^\top + b_0, & X\in\mathbb{R}^{1\times 784},\ W_0\in\mathbb{R}^{128\times 784},\ b_0\in\mathbb{R}^{128} &\implies \text{lv}_0\in\mathbb{R}^{1\times 128} \\
+\text{lv}_1 &= \max(\text{lv}_0, 0), & \text{lv}_0\in\mathbb{R}^{1\times 128} &\implies \text{lv}_1\in\mathbb{R}^{1\times 128} \\
+\text{out} &= \text{lv}_1 W_1^\top + b_1, & W_1\in\mathbb{R}^{10\times 128},\ b_1\in\mathbb{R}^{10} &\implies \text{out}\in\mathbb{R}^{1\times 10}
+\end{aligned}
+\]</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">算子阶段</th>
+<th style="text-align:left">权重参数量（FP32 字节数）</th>
+<th style="text-align:left">乘加次数（MACs）与 FLOPs</th>
+<th style="text-align:left">输出张量形状与大小</th>
+<th style="text-align:left">访存/计算特征</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>linear0</code>（Layer 0）</td>
+<td style="text-align:left">$128\times 784 + 128 = 100{,}480$（$401.92\text{ KB}$）</td>
+<td style="text-align:left">$100{,}352\text{ MACs} \approx 200{,}832\text{ FLOPs}$</td>
+<td style="text-align:left"><code>(1, 128)</code> / $512\text{ B}$</td>
+<td style="text-align:left">批大小为 1（GEMV），典型<strong>访存受限（Memory-Bound）</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>relu0</code></td>
+<td style="text-align:left">$0$</td>
+<td style="text-align:left">$128\text{ FLOPs}$（逐元素比较）</td>
+<td style="text-align:left"><code>(1, 128)</code> / $512\text{ B}$</td>
+<td style="text-align:left">极低算术强度，算子融合的首要目标</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>linear1</code>（Layer 1）</td>
+<td style="text-align:left">$10\times 128 + 10 = 1{,}290$（$5.16\text{ KB}$）</td>
+<td style="text-align:left">$1{,}280\text{ MACs} \approx 2{,}570\text{ FLOPs}$</td>
+<td style="text-align:left"><code>(1, 10)</code> / $40\text{ B}$</td>
+<td style="text-align:left">小规模 GEMV，L1 Cache 即可完全驻留</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>工程观察：为什么需要从“高层 NumPy”下钻到“底层显式分配 NumPy”？</strong></p>
+<p>高层 NumPy（<code>lv0 = data @ w0.T + b0</code>）把矩阵乘、转置视图、广播加法以及临时数组分配全部隐藏在解释器内部。将其展开为显式循环 + <code>np.empty</code> 显式目标传递（<code>lnumpy_mlp</code>）后，两类原本隐式的系统开销立刻显露出来：</p>
+<ol>
+<li><strong>算子内临时缓冲</strong>：<code>lnumpy_linear0</code> 先分配 <code>Y = np.empty((1, 128))</code> 做 GEMV 规约，再开启第二个循环把 <code>Y + B</code> 写入 <code>Z</code>；</li>
+<li><strong>算子间中间激活</strong>：<code>lv0</code>、 <code>lv1</code>、<code>out</code> 每次均独立调用 <code>np.empty</code> 申请堆内存，毫无内存复用。</li>
+</ol>
+<p>这正是 MLC 编译器在 <code>IRModule</code> 中要系统性建模与优化的对象。</p>
+</div>
+<hr>
+<h2 id="2-深度剖析irmodule-跨层统一抽象">2. 深度剖析：<code>IRModule</code> 跨层统一抽象</h2>
+<p>传统机器学习编译器常将“计算图 IR”（如早期的 Relay、ONNX Graph）与“算子循环 IR”（如 Halide、早期 TVM TE/TIR）割裂为两套独立基础设施，导致跨层信息（如符号维度、内存布局、算子融合边界）在降级时难以双向传递。</p>
+<p>TVM Relax 与 TensorIR 通过同一个 <strong><code>IRModule</code></strong> 容器，将<strong>高层计算图</strong>、<strong>底层张量程序</strong>、<strong>外部库符号</strong>与<strong>绑定权重常量</strong>统一收归在同一 IR 世界中：</p>
+<pre><code class="hljs language-text">+===========================================================================+
+|                         tvm.IRModule (统一编译单元)                         |
++===========================================================================+
+|  [层 1: 高层计算图层 — Relax @R.function]                                   |
+|    def main(x: (1, m), w0: (n, m), b0: (n,), w1: (k, n), b1: (k,))        |
+|      with R.dataflow():  &lt;--- 纯函数 DAG 区域（允许融合/重排/DCE/内存规划）   |
+|        lv0 = R.call_dps_packed(&quot;linear0&quot;, (x, w0, b0), R.Tensor((1, n)))  |
+|        lv1 = R.call_dps_packed(&quot;relu0&quot;,   (lv0,),      R.Tensor((1, n)))  |
+|        out = R.call_dps_packed(&quot;linear0&quot;, (lv1, w1, b1), R.Tensor((1, k)))|
+|        R.output(out)                                                      |
+|      return out                                                           |
++------------------------------------+--------------------------------------+
+                                     |  统一 ABI: call_dps_packed (DPS 约定)
+                +--------------------+--------------------+
+                v                                         v
++-------------------------------+       +-----------------------------------+
+| [层 2A: 内部张量程序 — TensorIR] |       | [层 2B: 外部运行环境库 — PackedFunc] |
+|  @T.prim_func def linear0(..) |       |  &quot;env.linear&quot; -&gt; PyTorch / cuBLAS |
+|  @T.prim_func def relu0(..)   |       |  &quot;env.relu&quot;   -&gt; cuDNN / C++ Lib  |
+|  (支持 split/reorder/vec/GPU) |       |  (通过 DLPack 零拷贝共享物理内存)   |
++-------------------------------+       +-----------------------------------+
+| [附着元数据 — BindParams 常量池]                                            |
+|  meta[relay.Constant]: w0, b0, w1, b1 (编译期可做常量折叠 / 权重布局预重排)   |
++===========================================================================+
+</code></pre>
+<p>将 <code>MyModule</code> 与底层 NumPy 代码并排对照，可以清晰看到每一层语法元素的一一映射关系：</p>
+<figure class="book-figure"><img src="../../assets/images/e2e_compare_to_lnumpy.png" alt="TVMScript 与底层 NumPy 代码并排对照" loading="lazy" /><figcaption>TVMScript 与底层 NumPy 代码并排对照</figcaption></figure>
+<h3 id="21-一级特性符号形状symbolic-shape与元算子复用">2.1 一级特性：符号形状（Symbolic Shape）与元算子复用</h3>
+<p>对比 <code>lnumpy_mlp</code> 与 <code>MyModule</code>，有一个极易被忽略却至关重要的差异：</p>
+<ul>
+<li>在 <code>lnumpy_mlp</code> 中，必须手写<strong>两个</strong>硬编码形状的线性层函数：<code>lnumpy_linear0</code>（写死 <code>128, 784</code>）和 <code>lnumpy_linear1</code>（写死 <code>10, 128</code>）。</li>
+<li>在 <code>MyModule</code> 中，<strong>只定义了一个 <code>@T.prim_func def linear0</code></strong>，却在 <code>main</code> 中同时服务于第 1 层与第 2 层！</li>
+</ul>
+<p>其背后的机制是 Relax 与 TensorIR 共享的<strong>头等符号形状系统（First-Class Symbolic Shape）</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">linear0</span>(<span class="hljs-params">x: T.handle, w: T.handle, b: T.handle, z: T.handle</span>):
+    m, n, k = T.int64(), T.int64(), T.int64()
+    X = T.match_buffer(x, (<span class="hljs-number">1</span>, m), <span class="hljs-string">&quot;float32&quot;</span>)
+    W = T.match_buffer(w, (n, m), <span class="hljs-string">&quot;float32&quot;</span>)
+    B = T.match_buffer(b, (n, ), <span class="hljs-string">&quot;float32&quot;</span>)
+    Z = T.match_buffer(z, (<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>)
+    ...
+</code></pre>
+<p>当 <code>main</code> 函数中声明符号变量 <code>m, n, k = T.int64(), T.int64(), T.int64()</code> 并按如下方式调用两次 <code>linear0</code> 时：</p>
+<ol>
+<li><strong>第一次调用</strong> <code>R.call_dps_packed(&quot;linear0&quot;, (x, w0, b0), R.Tensor((1, n), &quot;float32&quot;))</code>：
+<ul>
+<li>实参形状为 $X:(1, m),\ W_0:(n, m),\ b_0:(n,),\ Z:(1, n)$；</li>
+<li>运行 FashionMNIST 时，实参自动绑定为 $m = 784,\ n = 128$。</li>
+</ul>
+</li>
+<li><strong>第二次调用</strong> <code>R.call_dps_packed(&quot;linear0&quot;, (lv1, w1, b1), R.Tensor((1, k), &quot;float32&quot;))</code>：
+<ul>
+<li>实参形状为 $\text{lv}_1:(1, n),\ W_1:(k, n),\ b_1:(k,),\ \text{out}:(1, k)$；</li>
+<li>进入 <code>linear0</code> 时，通过 <code>T.match_buffer</code> 在运行时从 <code>DLTensor-&gt;shape</code> 读取实际维度，自动绑定形参 <code>m &lt;- n (128)</code>、<code>n &lt;- k (10)</code>！</li>
+</ul>
+</li>
+</ol>
+<p>这意味着同一个编译生成的 <code>linear0</code> 机器码内核天然支持任意 $(m, n)$ 维度的单样本全连接运算，无需为每层重复代码生成（除非针对特定尺寸做静态常量特化优化）。</p>
+<hr>
+<h2 id="3-核心原语精解calldpspacked目标传递风格dps与内存复用">3. 核心原语精解：<code>call_dps_packed</code>、目标传递风格（DPS）与内存复用</h2>
+<figure class="book-figure"><img src="../../assets/images/e2e_computational_graph_call_tir.png" alt="TensorIR 计算图视图" loading="lazy" /><figcaption>TensorIR 计算图视图</figcaption></figure>
+<h3 id="31-为什么底层算子采用目标传递风格destination-passing-style-dps">3.1 为什么底层算子采用目标传递风格（Destination-Passing Style, DPS）？</h3>
+<p>在系统级算子库（BLAS、cuBLAS、cuDNN、TensorIR <code>@T.prim_func</code>）中，底层函数普遍遵循统一签名：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">low_level_prim_func</span>(<span class="hljs-params">in0, in1, ..., out</span>):
+    <span class="hljs-comment"># 直接从 in0, in1, ... 读取数据，并将结果写入调用方预先分配好的 out 缓冲区</span>
+</code></pre>
+<p>其核心工程动机是<strong>计算与内存管理彻底解耦（Separation of Concerns）</strong>：</p>
+<ul>
+<li>底层内核（尤其 GPU Kernel）内部根本无法高效调用通用动态内存分配器（<code>cudaMalloc</code> 会触发主机-设备同步，耗时数十至数百微秒）；</li>
+<li>将输出缓冲 <code>out</code> 交由外层调用者（编译器/运行时）预先规划，使得<strong>静态内存池（Static Memory Arena）</strong>与<strong>跨算子缓冲区复用（Buffer Reuse）</strong>成为可能。</li>
+</ul>
+<div class="callout"><p><strong>边界条件：哪些算子无法直接采用 DPS？</strong></p>
+<p>若算子的输出形状依赖于输入张量的<strong>运行时数值</strong>（Data-Dependent Dynamic Shape），例如 <code>nonzero(x)</code>、<code>unique(x)</code>、<code>boolean_mask(x, cond)</code>、<code>nms(boxes, scores)</code>，调用方在执行内核之前根本无法得知 <code>out</code> 需要分配多大空间，因而不能直接使用标准 DPS 约定。这类算子通常需要拆分为两阶段（先算输出元素个数/前缀和，再分配并填充），或由运行时动态分配器直接返回新张量。</p>
+</div>
+<h3 id="32-为什么直接拼装-dps-会摧毁计算图dag的数学性质">3.2 为什么直接拼装 DPS 会摧毁计算图（DAG）的数学性质？</h3>
+<p>如果直接把显式 <code>np.empty</code> + DPS 原地写入的代码按参数连线画成图，就会得到如下的“失败计算图”：</p>
+<figure class="book-figure"><img src="../../assets/images/e2e_computational_graph_numpy.png" alt="底层 NumPy 直接连线的失败计算图尝试" loading="lazy" /><figcaption>底层 NumPy 直接连线的失败计算图尝试</figcaption></figure>
+<p>从编译器静态分析的形式化角度看，两者的本质差异在于<strong>纯值语义（SSA DAG）</strong>与<strong>可变内存副作用（Imperative Mutation）</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">维度</th>
+<th style="text-align:left">纯函数式计算图（<code>call_dps_packed</code> / SSA）</th>
+<th style="text-align:left">显式分配 + 直接 DPS 调用（<code>lnumpy_mlp</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>边的语义</strong></td>
+<td style="text-align:left">每条入边 = 只读输入；每条出边 = 唯一产生的新值</td>
+<td style="text-align:left"><code>lv0</code> 既是 <code>np.empty</code> 的输出，又是 <code>linear0</code> 的“写入目标参数”，还是 <code>relu0</code> 的“只读输入参数”</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>副作用与引用透明性</strong></td>
+<td style="text-align:left">节点严格<strong>纯函数（Pure / Side-Effect Free）</strong>，不修改任何外部状态</td>
+<td style="text-align:left">节点通过指针参数对调用者内存执行<strong>原地写副作用（In-place Mutation）</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>依赖关系类型</strong></td>
+<td style="text-align:left">仅存在真数据依赖（Value Dependency / Def-Use Chain）</td>
+<td style="text-align:left">同时存在 <strong>RAW（写后读）、WAR（读后写）、WAW（写后写）</strong>内存别名依赖</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>调度重排合法性</strong></td>
+<td style="text-align:left">满足有向边<strong>拓扑序（Topological Order）</strong>的任意重排均保证语义等价</td>
+<td style="text-align:left">必须引入复杂的指针别名分析（Alias Analysis）与副作用序约束，否则极易引发数据竞争或脏读</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>图级优化可行性</strong></td>
+<td style="text-align:left">算子融合、公共子表达式消除（CSE）、死代码消除（DCE）规则简洁且可证明正确</td>
+<td style="text-align:left">变换规则极其脆弱，几乎无法直接做高层代数重写</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="33-calldpspacked-的双重角色前端纯函数抽象-后端内存规划与-buffer-复用">3.3 <code>call_dps_packed</code> 的双重角色：前端纯函数抽象 → 后端内存规划与 Buffer 复用</h3>
+<p><code>R.call_dps_packed(func, (in0, ...), out_sinfo)</code> 是连接“高层纯计算图”与“底层 DPS 内核”的精密语义桥梁：</p>
+<ul>
+<li><strong>在编译前期（图优化阶段）</strong>：它向计算图暴露的是<strong>纯函数语义</strong>——吞入不可变输入张量，吐出新值 <code>lv0</code>。编译器可以放心地把多个 <code>call_dps_packed</code> 节点融合（例如把 <code>linear0 + relu0</code> 融合成单个 TensorIR 内核）、消除死节点或重排拓扑序。</li>
+<li><strong>在编译后期（内存规划与 Lowering 阶段）</strong>：编译器执行<strong>静态内存规划（Static Memory Planning）</strong> Pass，将 <code>call_dps_packed</code> 降级为<strong>预分配内存池 + 零开销视图切片 + 原地 DPS 调用</strong>，彻底消除每次调用 <code>malloc/free</code> 的运行时开销！</li>
+</ul>
+<p>下面以本章 FashionMNIST MLP 为例，完整推导从 <code>call_dps_packed</code> 降级到静态内存复用的<strong>活跃区间分析（Liveness Analysis）</strong>过程：</p>
+<ol>
+<li>
+<p><strong>统计各中间张量的活跃生命周期（Liveness Interval）</strong>：</p>
+<ul>
+<li>Op 0：<code>lv0 = call_dps_packed(&quot;linear0&quot;, (x, w0, b0), (1, 128))</code>（$512\text{ B}$）</li>
+<li>Op 1：<code>lv1 = call_dps_packed(&quot;relu0&quot;, (lv0,), (1, 128))</code>（$512\text{ B}$）</li>
+<li>Op 2：<code>out = call_dps_packed(&quot;linear0&quot;, (lv1, w1, b1), (1, 10))</code>（$40\text{ B}$）</li>
+</ul>
+<p>因此，每个张量的活跃区间 $[\text{def}, \text{last\_use}]$ 为：
+\[
+   I(\text{lv}_0) = [0, 1], \qquad I(\text{lv}_1) = [1, 2], \qquad I(\text{out}) = [2, \infty)
+   \]</p>
+</li>
+<li>
+<p><strong>构建干扰图（Interference Graph）与内存槽位着色</strong>：</p>
+<ul>
+<li>$I(\text{lv}_0) \cap I(\text{lv}_1) = \{1\} \neq \emptyset$：Op 1 执行期间需同时读取 <code>lv0</code> 并写入 <code>lv1</code>（若不做原地优化，两者不能共享同一内存槽）。</li>
+<li>$I(\text{lv}_1) \cap I(\text{out}) = \{2\} \neq \emptyset$：Op 2 执行期间需同时读取 <code>lv1</code> 并写入 <code>out</code>。</li>
+<li>$I(\text{lv}_0) \cap I(\text{out}) = \emptyset$：<strong>严格不相交！</strong> 当 Op 2 启动时，<code>lv0</code> 已经死亡，<code>out</code>（$40\text{ B}$）可以直接复用 <code>lv0</code> 留下的物理内存槽（Slot 0，$512\text{ B}$）！</li>
+</ul>
+</li>
+</ol>
+<pre><code class="hljs language-text">执行步骤        Op 0 (linear0)         Op 1 (relu0)          Op 2 (linear1)
+              +----------------+     +----------------+     +----------------+
+Slot 0 (512B) |  写入 lv0      |----&gt;|  读取 lv0      |  X  | 复用写入 out   |--&gt; 返回
+              +----------------+     +----------------+     +----------------+
+                                           | (死亡释放)
+              +----------------+     +----------------+     +----------------+
+Slot 1 (512B) |     空闲       |     |  写入 lv1      |----&gt;|  读取 lv1      |  X
+              +----------------+     +----------------+     +----------------+
+
+未复用（朴素逐算子分配）：512 B (lv0) + 512 B (lv1) + 40 B (out) = 1,064 B（3 次分配）
+静态内存规划复用后：      max(512, 40) + 512 = 1,024 B（1 次静态 Arena 分配，2 个复用槽）
+若叠加算子融合（linear0+relu0 融合为单核）：中间 lv0 停留在寄存器中，仅需 512 + 40 = 552 B！
+</code></pre>
+<div class="callout"><p><strong>核心洞察：为什么大模型推理离不开 <code>call_dps_packed</code> + 静态内存规划？</strong></p>
+<p>在 100+ 层的 Transformer 或 ResNet 模型中，若不做活跃区间内存复用，峰值激活显存随层数 $L$ 线性增长 $O(L)$；依托 <code>call_dps_packed</code> 暴露出的纯 SSA Def-Use 链，编译器通过图着色/贪心内存池规划即可将绝大多数非残差激活的峰值显存压缩至 $O(1)$ 个缓冲槽（乒乓复用），同时彻底避免运行时反复调用 <code>cudaMalloc</code> 引发的显存碎片与同步卡顿。</p>
+</div>
+<hr>
+<h2 id="4-dataflow-block数据流块纯计算图与副作用的严格边界">4. Dataflow Block（数据流块）：纯计算图与副作用的严格边界</h2>
+<p>真实 AI 应用并非全都是纯数学计算：模型执行中往往穿插着 KV-Cache 原地更新、随机种子状态推进、性能计时打点、调试打印或动态控制流（如自回归解码循环）。如果因为局部存在副作用就放弃整张图的优化，代价过高。</p>
+<p>Relax 引入 <strong><code>with R.dataflow():</code></strong> 作用域来精确划定<strong>纯计算图岛（Pure Computational Graph Island）</strong>：</p>
+<ul>
+<li><strong>块内约束</strong>：Dataflow Block 内部的所有绑定操作都必须是<strong>无副作用（Pure）</strong>的；</li>
+<li><strong>变量作用域分层</strong>：
+<ul>
+<li><strong>块内局部数据流变量（<code>DataflowVar</code>，如 <code>lv0</code>）</strong>：生命周期被严格锁死在当前 <code>R.dataflow()</code> 内部，外部代码不可见、不可引用。这意味着图优化 Pass 可以安全地将 <code>lv0</code> 融合进后续算子甚至彻底消除，而不用担心块外有隐秘引用！</li>
+<li><strong>块出口变量（普通 <code>Var</code>，如 <code>gv0</code>、<code>out</code>）</strong>：必须通过 <strong><code>R.output(...)</code></strong> 显式导出，才能跨越 Dataflow Block 边界被后续数据流块或带副作用语句使用。</li>
+</ul>
+</li>
+</ul>
+<pre><code class="hljs language-text">@R.function def main(...):
+  +-------------------------------------------------------------+
+  | DataflowBlock 0 (纯计算图区域 A)                              |
+  |   lv0 = R.call_dps_packed(&quot;linear0&quot;, ...)  [DataflowVar: 仅块内可见]
+  |   gv0 = R.call_dps_packed(&quot;relu0&quot;, (lv0,)) [准备导出]         |
+  |   R.output(gv0)  =====================&gt; 导出 gv0             |
+  +-------------------------------------------------------------+
+        |  (此处块外区域可安全插入带副作用操作：如日志、状态更新、原地写)
+        v
+  +-------------------------------------------------------------+
+  | DataflowBlock 1 (纯计算图区域 B)                              |
+  |   out = R.call_dps_packed(&quot;linear0&quot;, (gv0, w1, b1), ...)    |
+  |   R.output(out)  =====================&gt; 导出 out             |
+  +-------------------------------------------------------------+
+  return out
+</code></pre>
+<hr>
+<h2 id="5-端到端执行栈dlpack-零拷贝与混合后端范式">5. 端到端执行栈、DLPack 零拷贝与混合后端范式</h2>
+<h3 id="51-编译与执行流水线tvmcompile-relaxvirtualmachine">5.1 编译与执行流水线：<code>tvm.compile</code> → <code>relax.VirtualMachine</code></h3>
+<p>当手写或前端导入得到一个 <code>IRModule</code> 后，TVM 通过标准三步完成端到端部署：</p>
+<ol>
+<li><strong>构建可执行对象</strong>：<code>ex = tvm.compile(MyModule, target)</code>
+<ul>
+<li>将 <code>@R.function</code> 降级为 <strong>Relax 虚拟机字节码（VM Bytecode）</strong>（包含内存分配指令、符号形状计算指令与 <code>PackedFunc</code> 调用指令）；</li>
+<li>将模块内的 <code>@T.prim_func</code> 编译为目标硬件原生机器码（LLVM CPU 机器码或 CUDA PTX/CUBIN），并打包进同一个 <code>Executable</code>。</li>
+</ul>
+</li>
+<li><strong>初始化虚拟机执行器</strong>：<code>vm = relax.VirtualMachine(ex, tvm.cpu())</code>
+<ul>
+<li>绑定目标运行设备（CPU / CUDA / Metal / Vulkan），初始化设备内存分配器与函数查找表。</li>
+</ul>
+</li>
+<li><strong>张量封装与调用</strong>：<code>data_nd = tvm.runtime.tensor(...)</code> → <code>nd_res = vm[&quot;main&quot;](data_nd, ...)</code>
+<ul>
+<li>Relax VM 解释执行轻量级字节码，在零 Python 调度开销下连续发射各个底层编译内核或 C++ 外部库函数。</li>
+</ul>
+</li>
+</ol>
+<h3 id="52-dlpack-零拷贝协议跨框架内存共享的底层契约">5.2 DLPack 零拷贝协议：跨框架内存共享的底层契约</h3>
+<p>在 <code>MyModuleWithExternCall</code> 示例中，我们通过 <code>@tvm.register_global_func(&quot;env.linear&quot;, override=True)</code> 将外部 PyTorch 函数注册进 TVM 运行时，并用 <code>torch.from_dlpack(x)</code> 直接转换参数：</p>
+<pre><code class="hljs language-python">x_torch = torch.from_dlpack(x)      <span class="hljs-comment"># O(1) 时间，0 字节内存拷贝！</span>
+out_torch = torch.from_dlpack(out)  <span class="hljs-comment"># 直接指向 Relax VM 预分配的目标缓冲地址</span>
+torch.mm(x_torch, w_torch.T, out=out_torch)
+torch.add(out_torch, b_torch, out=out_torch)
+</code></pre>
+<p>为什么这能做到 <strong>0 拷贝且原地写回结果</strong>？因为 TVM Tensor 与 PyTorch Tensor 在 C ABI 层面均实现了 <strong>DLPack</strong> 规范，彼此传递的仅仅是一个几十字节的轻量级 C 结构体 <code>DLManagedTensor</code>：</p>
+<pre><code class="hljs language-text">+-------------------------------------------------------------------+
+| DLManagedTensor (跨框架零拷贝描述符，仅交换元数据指针)                 |
++-------------------------------------------------------------------+
+|  dl_tensor:                                                       |
+|    - data        : void*     ---&gt; 指向同一块物理 DRAM / GPU HBM 首地址 |
+|    - device      : {device_type (CPU/CUDA/...), device_id}        |
+|    - ndim        : int32_t   (张量阶数)                             |
+|    - dtype       : {code (int/uint/float/bf16), bits, lanes}      |
+|    - shape       : int64_t*  (各维长度数组)                         |
+|    - strides     : int64_t*  (各维步长数组，NULL 表示紧凑行主序)      |
+|    - byte_offset : uint64_t  (相对 data 的字节偏移，支持零拷贝切片)   |
+|  manager_ctx     : void*     (原框架引用计数上下文)                  |
+|  deleter         : fn(self*) (消费方销毁视图时回调，递减原框架引用计数)|
++-------------------------------------------------------------------+
+</code></pre>
+<div class="callout"><p><strong>工程实战注意事项：Python 注册 vs C++ 注册 &amp; 异步流同步</strong></p>
+<ol>
+<li><strong>消除 Python 依赖</strong>：本章为演示方便在 Python 中调用 <code>tvm.register_global_func</code> 挂载 PyTorch；在生产部署（移动端、C++ 推理服务、车载芯片）中，外部库（cuBLAS / cuDNN / TensorRT / 手写 C++ Kernel）直接在 C++ 层通过 <code>TVM_REGISTER_GLOBAL(&quot;env.linear&quot;)</code> 注册为原生 <code>PackedFunc</code>，运行时完全零 Python 依赖。</li>
+<li><strong>GPU 异步流一致性</strong>：在 CUDA 场景下使用 DLPack 零拷贝共享显存时，必须确保 TVM 与 PyTorch 处于同一条 CUDA Stream 或已显式同步事件，否则可能出现核函数并发读写竞态。</li>
+</ol>
+</div>
+<h3 id="53-三种后端组合范式全景对比">5.3 三种后端组合范式全景对比</h3>
+<p>由于 TensorIR <code>@T.prim_func</code> 与外部库函数（<code>&quot;env.*&quot;</code>）遵循<strong>完全一致的 DPS <code>PackedFunc</code> 调用约定</strong>，同一 <code>IRModule</code> 中可无缝在三种模式间自由切换：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">范式示例</th>
+<th style="text-align:left">实现方式</th>
+<th style="text-align:left">优势</th>
+<th style="text-align:left">局限与典型适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>纯 TensorIR</strong>（<code>MyModule</code>）</td>
+<td style="text-align:left">所有算子均为 <code>@T.prim_func</code></td>
+<td style="text-align:left">零外部库依赖；全算子支持自动 Schedule 调优与跨算子融合；便于跨平台/边缘端静态部署</td>
+<td style="text-align:left">复杂密集算子（如大矩阵 GEMM/FlashAttention）需配合 MetaSchedule/自动调优才能逼近厂商库极限</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>纯外部库</strong>（<code>MyModuleWithExternCall</code>）</td>
+<td style="text-align:left">全部通过 <code>&quot;env.*&quot;</code> 派发给 PyTorch / cuBLAS / cuDNN</td>
+<td style="text-align:left">开发极快；直接复用硬件厂商高度手调的汇编内核</td>
+<td style="text-align:left">算子边界固化为黑盒，<strong>无法跨黑盒做算子融合</strong>，且依赖外部运行时库体积</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>混合模式</strong>（<code>MyModuleMixture</code>）</td>
+<td style="text-align:left"><code>linear0</code> 用 TensorIR，<code>env.relu</code> / <code>env.linear</code> 调外部库</td>
+<td style="text-align:left"><strong>兼得二者所长</strong>：标准密集算子走厂商库，非标算子/融合尾声/特殊量化算子走 TensorIR 定制生成</td>
+<td style="text-align:left">现代 ML 编译器（TVM Relax、TorchInductor、TensorRT）的主流生产落地形态</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="6-参数绑定bindparams与端到端编译变换地图">6. 参数绑定（<code>BindParams</code>）与端到端编译变换地图</h2>
+<h3 id="61-bindparams-的表面效果与深层编译收益">6.1 <code>BindParams</code> 的表面效果与深层编译收益</h3>
+<p>执行：</p>
+<pre><code class="hljs language-python">MyModuleWithParams = relax.transform.BindParams(<span class="hljs-string">&quot;main&quot;</span>, nd_params)(MyModuleMixture)
+</code></pre>
+<p>表层效果是将 <code>main(x, w0, b0, w1, b1)</code> 的函数签名收缩为 <code>main(x)</code>，把权重数组作为 <code>meta[relay.Constant]</code> 常量对象附着到 <code>IRModule</code> 中。但在编译器优化视角下，这一步解锁了极其关键的<strong>编译期静态优化</strong>：</p>
+<ol>
+<li><strong>编译期常量折叠（Constant Folding）</strong>：例如在全连接层 <code>x @ w0.T + b0</code> 中，若权重已知为常量，编译器可在编译阶段提前完成 <code>w0.T</code> 的物理转置，甚至将相邻的 BatchNorm 缩放与偏移直接折叠进 Linear 的 $W$ 和 $b$ 中，推理期零开销。</li>
+<li><strong>面向硬件的权重预重排（Weight Layout Pre-packing）</strong>：高性能 CPU GEMM（如 AVX-512）或 GPU Tensor Core 往往要求权重按特定分块格式（如 <code>[N/16, K/4, 16, 4]</code>）排布以保证 SIMD 连续加载。权重绑定为常量后，布局重排只需在编译期做一次，推理期直接顺序读取！</li>
+<li><strong>常量量化与压缩</strong>：编译期可直接对绑定权重执行 INT8/INT4 量化与打包，并生成对应的反量化融合内核。</li>
+</ol>
+<h3 id="62-端到端-irmodule-变换地图回应本章思考题">6.2 端到端 <code>IRModule</code> 变换地图（回应本章思考题）</h3>
+<figure class="book-figure"><img src="../../assets/images/mlc_process.png" alt="MLC 端到端编译流程" loading="lazy" /><figcaption>MLC 端到端编译流程</figcaption></figure>
+<p>原文最后留了一道开放思考题：<strong>“思考一下你还可以对一个 <code>IRModule</code> 执行哪些类型的变换？”</strong> 结合 MLC 的统一视图，端到端 <code>IRModule</code> 变换可系统归纳为五大正交维度：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">变换类别</th>
+<th style="text-align:left">作用层级</th>
+<th style="text-align:left">典型操作与优化收益</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>1. 张量程序调度优化</strong></td>
+<td style="text-align:left"><code>@T.prim_func</code>（TensorIR 层）</td>
+<td style="text-align:left">对 <code>MyModuleMixture</code> 中的 <code>linear0</code> 施加 <code>split</code>、<code>reorder</code>、<code>decompose_reduction</code>、<code>parallel</code>、<code>vectorize</code> 或 GPU 线程绑定与 Shared Memory 分块，大幅提升单算子算力利用率</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>2. 计算图算子融合（Operator Fusion）</strong></td>
+<td style="text-align:left"><code>R.dataflow()</code> + <code>@T.prim_func</code>（跨层）</td>
+<td style="text-align:left">将 <code>linear0</code> 与 <code>relu0</code> 融合成单个 <code>fused_linear0_relu0</code> 元张量函数：消去中间激活 <code>lv0</code> 写回全局内存再读回的往返带宽，对于 GEMV/逐元素算子可带来显著端到端加速</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>3. 外部库下沉与混合替换（Offloading / BYOC）</strong></td>
+<td style="text-align:left"><code>R.dataflow()</code>（图级模式匹配）</td>
+<td style="text-align:left">自动模式匹配特定子图（如 <code>matmul + add</code>），将其改写为 <code>call_dps_packed(&quot;env.cublas_gemm_bias&quot;, ...)</code>，其余长尾算子保留为 TensorIR 编译</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>4. 参数绑定与常量折叠</strong></td>
+<td style="text-align:left"><code>IRModule</code> 全局</td>
+<td style="text-align:left"><code>BindParams</code> + <code>FoldConstant</code>：离线完成权重转置、BN 融合、权重分块重排，同时简化运行时调用接口</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>5. 静态内存规划与死代码消除</strong></td>
+<td style="text-align:left"><code>R.dataflow()</code> → VM Lowering</td>
+<td style="text-align:left">基于活跃区间分析复写中间缓冲槽位（消除逐算子动态分配）；利用 <code>DataflowVar</code> 局部性自动裁除无用计算分支（DCE）</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="7-深度推导与自测思考题">7. 深度推导与自测思考题</h2>
+<details class="problem-details"><summary>思考题 1：若要让 <code>MyModule</code> 支持任意动态 Batch Size $B$（而不仅限于 <code>batch_size=1</code>），需要如何修改符号形状与循环网格？</summary><div class="details-body"><p><strong>解析与推导</strong>：</p>
+<p>在原 <code>MyModule</code> 中，<code>x</code> 的形状固定为 <code>(1, &quot;m&quot;)</code>，循环网格写死了 <code>for i, j in T.grid(1, n):</code>。若要支持任意动态批大小 $B$（用符号变量 <code>&quot;b&quot;</code> 表示），需在 Relax 与 TensorIR 两层同步引入批维度符号 <code>b = T.int64()</code>：</p>
+<ol>
+<li><strong>Relax 函数签名与输出标注</strong>：
+<ul>
+<li>输入 <code>x: R.Tensor((&quot;b&quot;, &quot;m&quot;), &quot;float32&quot;)</code>；权重 <code>w0, b0, w1, b1</code> 形状不变（与批大小无关）；</li>
+<li><code>lv0</code> 与 <code>lv1</code> 输出类型标注改为 <code>R.Tensor((&quot;b&quot;, n), &quot;float32&quot;)</code>；</li>
+<li><code>out</code> 输出类型标注改为 <code>R.Tensor((&quot;b&quot;, k), &quot;float32&quot;)</code>。</li>
+</ul>
+</li>
+<li><strong>TensorIR <code>relu0</code> 与 <code>linear0</code></strong>：
+<ul>
+<li>增加 <code>b_dim = T.int64()</code>（注意避免与偏置参数名 <code>b: T.handle</code> 冲突）；</li>
+<li><code>X = T.match_buffer(x, (b_dim, m), &quot;float32&quot;)</code>，<code>Z = T.match_buffer(z, (b_dim, n), &quot;float32&quot;)</code>，<code>Y = T.alloc_buffer((b_dim, n), &quot;float32&quot;)</code>；</li>
+<li>将循环网格从 <code>T.grid(1, n, m)</code> 改为 <code>T.grid(b_dim, n, m)</code>，<code>T.grid(1, n)</code> 改为 <code>T.grid(b_dim, n)</code>；</li>
+<li>偏置广播 <code>Z[vi, vj] = Y[vi, vj] + B[vj]</code> 依然合法，因为 <code>B</code> 仅按列索引 <code>vj</code> 读取。</li>
+</ul>
+</li>
+</ol>
+<p><strong>性能影响洞察</strong>：当 <code>b_dim</code> 从 <code>1</code> 增大到 <code>64</code> 时，第一层从访存受限的 GEMV 转变为计算密集的 GEMM，算术强度从 $\approx 0.5\text{ FLOPs/Byte}$ 飙升至接近 $30\text{ FLOPs/Byte}$，此时权重 $W_0$ 被 64 个样本高度复用，Schedule 优化（分块 + 寄存器累加 + 向量化）带来的加速比将远高于单样本推理。</p>
+</div></details>
+<details class="problem-details"><summary>思考题 2：为什么 <code>DataflowBlock</code> 要求块内变量（<code>DataflowVar</code>）不能被块外直接引用？如果强行允许块外引用 <code>lv0</code>，会破坏哪些编译器优化？</summary><div class="details-body"><p><strong>解析与推导</strong>：</p>
+<p>假设允许在 <code>DataflowBlock 0</code> 外部直接读取 <code>lv0</code>（未经 <code>R.output(lv0)</code> 显式导出）：</p>
+<ol>
+<li><strong>破坏算子融合（Fusion）安全性</strong>：编译器检查 <code>DataflowBlock 0</code> 内部时，发现 <code>lv0</code> 只被 <code>relu0</code> 消费一次，便可能将 <code>linear0</code> 与 <code>relu0</code> 融合为单个内核 <code>fused_linear_relu</code>，不再在内存中物化（Materialize）<code>lv0</code>。如果块外某处隐式引用了 <code>lv0</code>，融合后就会产生未定义变量错误。</li>
+<li><strong>破坏死代码消除（DCE）局部性</strong>：编译器优化某个 Dataflow Block 时，只需从 <code>R.output(...)</code> 集合出发反向遍历该块内的 Def-Use 链即可判定哪些节点是活跃的；如果允许块外任意穿透引用，就必须做全函数级数据流分析才能安全删改节点。</li>
+<li><strong>破坏静态内存复用的生命周期界定</strong>：块内 <code>DataflowVar</code> 的活跃区间天然受限于块内最后一次使用；显式 <code>R.output</code> 则清晰地把跨块活跃的张量暴露给全局内存规划器，避免缓冲槽被提前覆写。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 3：在 <code>MyModuleMixture</code> 中，<code>linear0</code> 使用 TensorIR，而 <code>env.relu</code> 与 <code>env.linear</code> 调用外部 PyTorch 库。从图优化角度看，这种混合边界会带来什么限制？工程上应如何权衡划分边界？</summary><div class="details-body"><p><strong>解析与推导</strong>：</p>
+<ol>
+<li><strong>黑盒边界阻断跨算子融合</strong>：
+<ul>
+<li><code>linear0</code>（白盒 TensorIR）与 <code>env.relu</code>（黑盒外部函数）之间隔着一道 <code>PackedFunc</code> 调用边界。编译器无法透视 <code>env.relu</code> 内部循环，因此<strong>无法将 <code>linear0 + env.relu</code> 融合成单次访存的内核</strong>；<code>linear0</code> 必须把 <code>lv0</code> 完整写回内存，再由 <code>env.relu</code> 重新读出。</li>
+<li>反之，若按算子特性合理划分：<strong>将 <code>linear0 + relu0</code> 都保留在 TensorIR（或把 <code>relu0</code> 融合进 <code>linear0</code> 的 Epilogue），或者调用支持 Epilogue Fusion 的厂商库接口（如 <code>cublasLt</code> 的 <code>GEMM + Bias + ReLU</code> 融合算子）</strong>，即可彻底消除中间张量 <code>lv0</code> 的全局内存往返。</li>
+</ul>
+</li>
+<li><strong>工程划分原则（Rule of Thumb）</strong>：
+<ul>
+<li><strong>密集核心算子</strong>（大 GEMM、标准 Conv2D、FlashAttention）：优先对接厂商极速库（cuBLAS / cuDNN / CUTLASS）或经过充分自动调优的 TensorIR TensorCore 模板；</li>
+<li><strong>逐元素/规约/变形/自定义融合尾声</strong>（ReLU、GELU、LayerNorm、RoPE、量化反量化）：优先保持在 TensorIR 中，以便利用 Relax 自动算子融合（<code>FuseOps</code> + <code>FuseTIR</code>）消除碎片化的内存读写开销。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<hr>
+<h2 id="本章核心知识速查">本章核心知识速查</h2>
+<ul>
+<li><strong><code>IRModule</code> 跨层统一表示</strong>：在单一模块中同时承载 <code>@R.function</code>（高层计算图）、<code>@T.prim_func</code>（底层循环张量程序）、外部运行环境符号与绑定常量。</li>
+<li><strong><code>call_dps_packed</code> 的桥梁价值</strong>：对外呈现<strong>纯函数 SSA 语义</strong>以支持计算图优化，对内衔接<strong>目标传递风格（DPS）</strong>以支持编译器静态内存规划与缓冲槽复用。</li>
+<li><strong><code>R.dataflow()</code> 数据流块</strong>：用 <code>DataflowVar</code> 与 <code>R.output(...)</code> 划清无副作用纯计算图与有副作用控制流的边界。</li>
+<li><strong>统一 ABI 与零拷贝互操作</strong>：借助 DPS <code>PackedFunc</code> 约定与 <strong>DLPack</strong> 零拷贝内存描述符，TensorIR 与外部库（PyTorch / cuBLAS / C++）可在同一模型中无缝混编。</li>
+<li><strong><code>BindParams</code> 参数绑定</strong>：固化模型权重为 <code>IRModule</code> 常量，为编译期常量折叠与硬件友好型权重预重排奠定基础。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../tensorir-exercises/"><span class="pager-dir">← 上一章 (Ch 2.3)</span><span class="pager-title">TensorIR 专项编程习题</span></a>
+        <a class="pager-card next" href="../e2e-assignment/"><span class="pager-dir">下一章 (Ch 3.2) →</span><span class="pager-title">端到端编译实战作业</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#1-宏观定位从单个元张量函数到端到端-irmodule">1. 宏观定位：从单个元张量函数到端到端 IRModule</a></li><li class="toc-h3"><a href="#11-基准模型fashionmnist-两层-mlp-的精确算力与存储账本">1.1 基准模型：FashionMNIST 两层 MLP 的精确算力与存储账本</a></li><li class="toc-h2"><a href="#2-深度剖析irmodule-跨层统一抽象">2. 深度剖析：IRModule 跨层统一抽象</a></li><li class="toc-h3"><a href="#21-一级特性符号形状symbolic-shape与元算子复用">2.1 一级特性：符号形状（Symbolic Shape）与元算子复用</a></li><li class="toc-h2"><a href="#3-核心原语精解calldpspacked目标传递风格dps与内存复用">3. 核心原语精解：call_dps_packed、目标传递风格（DPS）与内存复用</a></li><li class="toc-h3"><a href="#31-为什么底层算子采用目标传递风格destination-passing-style-dps">3.1 为什么底层算子采用目标传递风格（Destination-Passing Style, DPS）？</a></li><li class="toc-h3"><a href="#32-为什么直接拼装-dps-会摧毁计算图dag的数学性质">3.2 为什么直接拼装 DPS 会摧毁计算图（DAG）的数学性质？</a></li><li class="toc-h3"><a href="#33-calldpspacked-的双重角色前端纯函数抽象-后端内存规划与-buffer-复用">3.3 call_dps_packed 的双重角色：前端纯函数抽象 → 后端内存规划与 Buffer 复用</a></li><li class="toc-h2"><a href="#4-dataflow-block数据流块纯计算图与副作用的严格边界">4. Dataflow Block（数据流块）：纯计算图与副作用的严格边界</a></li><li class="toc-h2"><a href="#5-端到端执行栈dlpack-零拷贝与混合后端范式">5. 端到端执行栈、DLPack 零拷贝与混合后端范式</a></li><li class="toc-h3"><a href="#51-编译与执行流水线tvmcompile-relaxvirtualmachine">5.1 编译与执行流水线：tvm.compile → relax.VirtualMachine</a></li><li class="toc-h3"><a href="#52-dlpack-零拷贝协议跨框架内存共享的底层契约">5.2 DLPack 零拷贝协议：跨框架内存共享的底层契约</a></li><li class="toc-h3"><a href="#53-三种后端组合范式全景对比">5.3 三种后端组合范式全景对比</a></li><li class="toc-h2"><a href="#6-参数绑定bindparams与端到端编译变换地图">6. 参数绑定（BindParams）与端到端编译变换地图</a></li><li class="toc-h3"><a href="#61-bindparams-的表面效果与深层编译收益">6.1 BindParams 的表面效果与深层编译收益</a></li><li class="toc-h3"><a href="#62-端到端-irmodule-变换地图回应本章思考题">6.2 端到端 IRModule 变换地图（回应本章思考题）</a></li><li class="toc-h2"><a href="#7-深度推导与自测思考题">7. 深度推导与自测思考题</a></li><li class="toc-h2"><a href="#本章核心知识速查">本章核心知识速查</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

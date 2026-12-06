@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 4 章：自动程序优化——随机调度变换与 MetaSchedule 搜索 · 交互精学版 · MLC Book</title>
+  <meta name="description" content="样本空间构建、Trace 演化、XGBoost 代价模型与端到端自动调优" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../auto-program-optimization/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link active" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 4 · 交互精学版</div>
+        <h1 class="chapter-title">第 4 章：自动程序优化——随机调度变换与 MetaSchedule 搜索</h1>
+        <p class="chapter-subtitle">样本空间构建、Trace 演化、XGBoost 代价模型与端到端自动调优</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../auto-program-optimization/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>前面几章建立了 MLC 的三层核心抽象——<strong>计算图（Relax）</strong>、<strong>元张量函数（TensorIR <code>PrimFunc</code>）</strong>与<strong>外部库注册调用（<code>call_dps_packed</code>）</strong>，并展示了如何手工编写确定性调度（<code>split</code>、<code>reorder</code>、<code>decompose_reduction</code> 等）加速矩阵乘。本章正式将重心从<strong>抽象</strong>转向<strong>自动化程序变换</strong>：学习如何用<strong>随机调度变换（Stochastic Schedule Transformation）</strong>刻画庞大的合法程序搜索空间，剖析 <strong>MetaSchedule</strong> 的 <strong>Trace 演化搜索</strong>与 <strong>XGBoost 排序代价模型（Ranking Cost Model）</strong>背后的数学机理，并打通“单算子自动调优 → 回填 <code>IRModule</code> → 端到端模型加速”的完整闭环。</p>
+<div class="callout"><p><strong>本章核心问题</strong>：对于同一个 $128 \times 128$ 矩阵乘，不同 CPU 微架构（L1/L2 缓存容量、SIMD 宽度、核心数、硬件预取策略）的最优分块因子与循环排布迥然不同。手工枚举既不可扩展也极易陷入局部次优。自动程序优化的核心思路是把<strong>“硬编码一个具体调度”</strong>升级为<strong>“声明一个参数化的合法变换空间 + 用代价模型引导高效搜索”</strong>。</p>
+</div>
+<h2 id="一从确定性调度到-schedule-trace可重放的程序变换代数">一、从确定性调度到 Schedule Trace：可重放的程序变换代数</h2>
+<p>回顾 <code>MyModule</code> 中的 $128 \times 128$ 矩阵乘算子：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">
+        A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+    </span>):
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;main&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    C[vi, vj] = <span class="hljs-number">0.0</span>
+                C[vi, vj] = C[vi, vj] + A[vi, vk] * B[vk, vj]
+</code></pre>
+<p>在手工调度 <code>schedule_mm(sch, jfactor=4)</code> 中，我们对 <code>j</code> 轴做拆分并把内层块 <code>j_1</code> 移入规约轴 <code>k</code> 内侧，以提升矩阵 <code>B[vk, vj]</code> 在行主序存储下的缓存行局部性，随后执行 <code>decompose_reduction(block_C, k)</code> 将初始化与累加分离。</p>
+<h3 id="11-tvmstirschedule-的双轨状态模型">1.1 <code>tvm.s_tir.Schedule</code> 的双轨状态模型</h3>
+<p>在 TensorIR 中，一个 <code>Schedule</code> 对象始终维护两份同步状态：</p>
+<ol>
+<li><strong>当前 IR 状态 <code>sch.mod</code></strong>：实时反映已经施加的循环变换结果，可直接传入 <code>tvm.compile(sch.mod, target=&quot;llvm&quot;)</code> 编译测速。</li>
+<li><strong>变换轨迹 <code>sch.trace</code></strong>：以结构化指令序列形式精确记录“从原始 <code>IRModule</code> 演化到当前 <code>sch.mod</code>”的每一步操作。</li>
+</ol>
+<p>形式化地，一条 Schedule Trace 可以定义为一个有序二元组：</p>
+<p>\[\mathcal{T} = \langle \mathcal{I},\; \mathcal{D} \rangle\]</p>
+<p>其中：</p>
+<ul>
+<li>$\mathcal{I} = [I_1, I_2, \dots, I_L]$ 是调度原语指令序列（如 <code>get_sblock</code>、<code>get_loops</code>、<code>sample_perfect_tile</code>、<code>split</code>、<code>reorder</code>、<code>decompose_reduction</code>）；</li>
+<li>$\mathcal{D}: \text{RV} \to \mathcal{V}$ 是<strong>决策字典（<code>decisions</code>）</strong>，将指令中创建的每个随机变量映射到一个具体取值。</li>
+</ul>
+<p>只要给定初始程序 $M_0$ 与轨迹 $\mathcal{T}$，目标程序即可通过确定性重放（Replay）唯一还原：</p>
+<p>\[M^* = \text{Apply}(M_0,\; \mathcal{I},\; \mathcal{D})\]</p>
+<p>这一性质是后续一切自动化搜索、持久化存储（Database）以及轨迹变异（Trace Mutation）的基石。</p>
+<hr>
+<h2 id="二随机调度变换与搜索空间设计">二、随机调度变换与搜索空间设计</h2>
+<p>将确定性调度 <code>schedule_mm</code> 改写为随机调度 <code>stochastic_schedule_mm</code>，只需把硬编码的 <code>jfactor=4</code> 替换为采样原语 <code>sch.sample_perfect_tile(loop=j, n=2)</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">stochastic_schedule_mm</span>(<span class="hljs-params">sch: tvm.s_tir.Schedule</span>):
+    block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, <span class="hljs-string">&quot;main&quot;</span>)
+    i, j, k = sch.get_loops(block=block_C)
+    j_factors = sch.sample_perfect_tile(loop=j, n=<span class="hljs-number">2</span>)
+    j_0, j_1 = sch.split(loop=j, factors=j_factors)
+    sch.reorder(i, j_0, k, j_1)
+    sch.decompose_reduction(block_C, k)
+    <span class="hljs-keyword">return</span> sch
+</code></pre>
+<figure class="book-figure"><img src="../../assets/images/auto_prog_optim_stoch_sch_transformation.png" alt="`stochastic_schedule_mm` 与 `schedule_mm` 对比" loading="lazy" /><figcaption><code>stochastic_schedule_mm</code> 与 <code>schedule_mm</code> 对比</figcaption></figure>
+<h3 id="21-符号随机变量symbolic-rv与延迟查表语义">2.1 符号随机变量（Symbolic RV）与延迟查表语义</h3>
+<p>拆解 <code>stochastic_schedule_mm</code> 的逐步执行过程，可以发现一个关键的编译器设计机制：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">执行阶段</th>
+<th style="text-align:left">调用原语</th>
+<th style="text-align:left"><code>sch.trace</code> 变化</th>
+<th style="text-align:left"><code>sch.mod</code> 变化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">1. 句柄定位</td>
+<td style="text-align:left"><code>get_sblock</code> / <code>get_loops</code></td>
+<td style="text-align:left">追加指令，无决策项</td>
+<td style="text-align:left">不变</td>
+</tr>
+<tr>
+<td style="text-align:left">2. 随机采样</td>
+<td style="text-align:left"><code>j_factors = sch.sample_perfect_tile(j, n=2)</code></td>
+<td style="text-align:left">追加采样指令，并在 <code>decisions</code> 中写入具体抽样结果（如 <code>[8, 16]</code>）</td>
+<td style="text-align:left"><strong>不变</strong>（尚未改写 AST）</td>
+</tr>
+<tr>
+<td style="text-align:left">3. 消费变量</td>
+<td style="text-align:left"><code>sch.split(j, factors=j_factors)</code></td>
+<td style="text-align:left">记录 <code>split</code> 引用的是符号变量 <code>v0, v1</code>（<code>ExprRV</code>），而非字面量 <code>8, 16</code></td>
+<td style="text-align:left">查表 $\mathcal{D}[v_0]=8, \mathcal{D}[v_1]=16$，真正切分循环</td>
+</tr>
+<tr>
+<td style="text-align:left">4. 后续变换</td>
+<td style="text-align:left"><code>sch.reorder</code> / <code>decompose_reduction</code></td>
+<td style="text-align:left">追加确定性结构变换指令</td>
+<td style="text-align:left">同步更新循环嵌套与 Block 结构</td>
+</tr>
+</tbody>
+</table></div>
+<p>关键在于：<code>type(j_factors[0])</code> 返回的不是 Python <code>int</code>，而是 TensorIR 的<strong>符号随机变量 <code>ExprRV</code></strong>。将“指令骨架 $\mathcal{I}$”与“具体数值决策 $\mathcal{D}$”解耦之后，搜索算法可以在不重新运行 Python 脚本、不重写指令序列的前提下，直接修改 <code>decisions</code> 并重放 Trace 来生成全新的合法程序。</p>
+<h3 id="22-随机调度空间的组合数学推导">2.2 随机调度空间的组合数学推导</h3>
+<p>为什么需要专门的搜索算法？我们可以精确计算 <code>sample_perfect_tile</code> 所张成的离散搜索空间大小。</p>
+<p>设某循环轴的长度为正整数 $N$，其标准质因数分解为：</p>
+<p>\[N = \prod_{r=1}^{q} p_r^{e_r}\]</p>
+<p><code>sample_perfect_tile(loop, n)</code> 要求抽取有序正整数元组 $(f_1, f_2, \dots, f_n)$，使得：</p>
+<p>\[\prod_{m=1}^{n} f_m = N, \qquad f_m \in \mathbb{Z}^+\]</p>
+<p>等价地，对每一个质因子 $p_r$，我们需要将其总指数 $e_r$ 分配给 $n$ 个因子各自的指数 $(a_{r,1}, a_{r,2}, \dots, a_{r,n})$，满足非负整数约束 $\sum_{m=1}^{n} a_{r,m} = e_r$。由组合数学的<strong>隔板法（Stars and Bars）</strong>，单个质因子的合法分配方式有 $\binom{e_r + n - 1}{n - 1}$ 种；由于各质因子相互独立，该循环轴的完美拆分总数严格等于：</p>
+<p>\[|\Omega_{\text{tile}}(N, n)| = \prod_{r=1}^{q} \binom{e_r + n - 1}{n - 1}\]</p>
+<p>代入本章 $N = 128 = 2^7$（即 $q=1, p_1=2, e_1=7$）进行量化分析：</p>
+<ul>
+<li><strong>2 级分块（$n=2$，本章 <code>stochastic_schedule_mm</code>）</strong>：
+\[|\Omega_{\text{tile}}(128, 2)| = \binom{7 + 2 - 1}{2 - 1} = \binom{8}{1} = 8\]
+即 <code>[1,128], [2,64], [4,32], [8,16], [16,8], [32,4], [64,2], [128,1]</code> 共 8 种配置。</li>
+<li><strong>4 级分块（$n=4$，典型 CPU 缓存层级：多核并行 / L2 / L1 / 寄存器微核）</strong>：
+\[|\Omega_{\text{tile}}(128, 4)| = \binom{7 + 4 - 1}{4 - 1} = \binom{10}{3} = 120\]</li>
+<li><strong>完整 GEMM 多轴联合空间</strong>：若同时对 $i$ 轴做 4 级分块、$j$ 轴做 4 级分块、$k$ 轴做 2 级分块（$\binom{8}{1}=8$），再叠加循环展开阈值（<code>sample_categorical</code> 4 选 1）、并行/向量化粒度、局部缓冲写回位置（<code>sample_compute_location</code> 约 6 选 1），即便对一个极小的 $128 \times 128$ 矩阵乘，总搜索空间规模也会迅速膨胀至：
+\[|\mathcal{S}| \approx 120 \times 120 \times 8 \times 4 \times 6 \approx 2.76 \times 10^6\]
+而当矩阵尺寸增大到 $N = 1024 = 2^{10}$ 或含多质因子（如 $784 = 2^4 \times 7^2$）时，完整多级调度空间轻易突破 $10^8 \sim 10^{10}$！</li>
+</ul>
+<h3 id="23-核心随机采样原语全景">2.3 核心随机采样原语全景</h3>
+<p>MetaSchedule 并非只包含 <code>sample_perfect_tile</code>，而是通过一组正交的随机原语构造完整的搜索空间：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">随机采样原语</th>
+<th style="text-align:left">返回变量类型</th>
+<th style="text-align:left">采样支撑集（Support）</th>
+<th style="text-align:left">对应底层硬件优化语义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>sample_perfect_tile(loop, n)</code></td>
+<td style="text-align:left"><code>List[ExprRV]</code></td>
+<td style="text-align:left">满足 $\prod f_m = N$ 的所有 $n$ 元正整数分解</td>
+<td style="text-align:left">多级缓存分块（Register / L1 / L2 / Shared Mem）与并行切分</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sample_categorical(candidates, probs)</code></td>
+<td style="text-align:left"><code>ExprRV</code></td>
+<td style="text-align:left">有限离散候选集 $\{c_1, \dots, c_m\}$</td>
+<td style="text-align:left">循环展开上限（如 <code>max_unroll_step</code> $\in \{0, 16, 64, 512\}$）、向量化长度等</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sample_compute_location(block, loop)</code></td>
+<td style="text-align:left"><code>LoopRV</code></td>
+<td style="text-align:left">消费者循环嵌套中的合法插入层级</td>
+<td style="text-align:left">控制 <code>compute_at</code> / <code>cache_read</code> / <code>cache_write</code> 的计算融合与内存复用粒度</td>
+</tr>
+</tbody>
+</table></div>
+<figure class="book-figure"><img src="../../assets/images/auto_prog_optim_transformation_search.png" alt="随机变换搜索空间示意图" loading="lazy" /><figcaption>随机变换搜索空间示意图</figcaption></figure>
+<h3 id="24-交互体验tensorir-逐阶调度变换与-autoscheduling-目标">2.4 交互体验：TensorIR 逐阶调度变换与 AutoScheduling 目标</h3>
+<p>当我们在 <code>ms.tune_tir</code> 中移除 <code>space=ms.space_generator.ScheduleFn(stochastic_schedule_mm)</code> 后，MetaSchedule 会启动<strong>默认 AutoScheduling</strong>：自动分析 <code>MyModule</code> 中 Block <code>C</code> 的轴属性（<code>&quot;SSR&quot;</code>）与读写模式，触发内置规则（<code>MultiLevelTiling</code>、<code>ParallelizeVectorizeUnroll</code>、<code>AutoInline</code> 等），自动探索多级分块、初始化分离、SIMD 向量化与多线程并行。点击下方交互实验台的各个阶段，直观感受这些变换组合如何将朴素循环逐阶提速：</p>
+<div data-widget="mlc-schedule-sim"></div>
+<div class="callout"><p><strong>手工 <code>ScheduleFn</code> vs. 默认 AutoScheduling 的工程权衡</strong>：</p>
+<ul>
+<li><strong><code>ScheduleFn</code>（定制随机模板）</strong>：搜索空间紧凑、专家先验强，适合高度特化的定制算子或已知微架构模板（如手写微内核边界），但无法自动发现模板之外的优化（例如本例 <code>stochastic_schedule_mm</code> 仅拆分 <code>j</code> 轴，未引入多级分块与向量化）。</li>
+<li><strong>默认 AutoScheduling（<code>PostOrderApply</code> 规则引擎）</strong>：基于静态 IR 分析（Dataflow、Spatial/Reduction 轴映射）自动生成高上限的通用随机空间，往往能在几十次试验内大幅超越简单手写模板，代价是空间更大、需要更强的搜索算法和代价模型。</li>
+</ul>
+</div>
+<hr>
+<h2 id="三metaschedule-引擎剖析trace-演化搜索与-xgboost-排序代价模型">三、MetaSchedule 引擎剖析：Trace 演化搜索与 XGBoost 排序代价模型</h2>
+<p>如果直接用本章开头的 <code>random_search</code> 暴力采样——每次采样都执行完整的 <code>LLVM 编译 + CPU 计时</code>，单次评估耗时往往在 $0.2 \sim 1.5\text{ s}$ 量级。面对 $10^7$ 规模的搜索空间，纯随机采样在有限预算（例如 <code>max_trials_global=64</code>）内几乎不可能撞见全局最优解。</p>
+<p>MetaSchedule 通过<strong>“离线代理评分（XGBoost Cost Model）+ 轨迹级演化搜索（Evolutionary Search on Traces）+ 多进程并行实测（Parallel Measure）”</strong>三驾马车打破了这一瓶颈：</p>
+<pre><code class="hljs language-text">                ┌───────────────────────────────────────────────────────┐
+                │   Space Generator (ScheduleFn / Default Rules)        │
+                │   生成初始合法设计空间 Sketch + 初始随机 Trace 种群       │
+                └──────────────────────────┬────────────────────────────┘
+                                           ▼
+        ┌───────────────────────────────────────────────────────────────────┐
+        │             Evolutionary Search on Traces (无硬件实测)              │
+        │  ┌─────────────────┐   Mutators (MutateTileSize / Unroll / ...)  │
+        │  │  当前候选种群     │ ──────────────────────────────────────────► │
+        │  │  Traces {T_i}   │ ◄── Postproc 合法性校验 + XGBoost 批量打分    │
+        │  └─────────────────┘     (微秒级/候选，每轮筛选数千个 Trace)         │
+        └──────────────────────────┬────────────────────────────────────────┘
+                                   │ ε-Greedy 选出 Top-K 候选 (如 K = 64)
+                                   ▼
+        ┌───────────────────────────────────────────────────────────────────┐
+        │        Parallel Builder (多进程编译) + Runner (本机/RPC 实测)        │
+        │        测得真实硬件延迟 y_i = latency(P_i)                          │
+        └──────────────────────────┬────────────────────────────────────────┘
+                                   │ 写入 TuningRecord (JSON Database)
+                                   ▼
+        ┌───────────────────────────────────────────────────────────────────┐
+        │   Online Retraining: 用累计实测数据重新拟合 XGBoost Ranking Model    │
+        └──────────────────────────┬────────────────────────────────────────┘
+                                   └──────────► 反馈给下一轮演化搜索（循环迭代）
+</code></pre>
+<h3 id="31-直接在-trace-上做演化搜索trace-evolution">3.1 直接在 Trace 上做演化搜索（Trace Evolution）</h3>
+<p>为什么 MetaSchedule 不把调度参数拍平成定长实数向量去跑遗传算法或贝叶斯优化，而是坚持在 <strong>Trace $\mathcal{T} = \langle \mathcal{I}, \mathcal{D} \rangle$</strong> 上做变异？</p>
+<p>根本原因在于<strong>结构化条件依赖</strong>：不同 Sketch 的指令长度 $L$ 不同、不同 <code>sample_compute_location</code> 决策会改变后续循环嵌套深度，进而动态改变可用的随机变量集合；拍平为定长向量会破坏约束并产生大量非法程序。</p>
+<p>MetaSchedule 的 <strong>Mutator（变异算子）</strong> 直接操作决策字典 $\mathcal{D}$ 并执行增量重放校验：</p>
+<ol>
+<li><strong><code>MutateTileSize</code></strong>：随机选中一条 <code>sample_perfect_tile</code> 决策向量 $(f_1, \dots, f_n)$，在保持乘积 $\prod f_m = N$ 严格不变的前提下，选取两个维度 $a \neq b$ 与 $f_a$ 的一个非平凡因子 $d \mid f_a$，执行质因子迁移：
+\[f_a' = f_a / d, \qquad f_b' = f_b \cdot d\]
+例如将 <code>[16, 8]</code> 变异为 <code>[32, 4]</code> 或 <code>[8, 16]</code>。这保证了变异结果 100% 满足完美整除约束，永远不会浪费算力去构造非法分块。</li>
+<li><strong><code>MutateParallel</code> / <code>MutateUnroll</code></strong>：直接改写 <code>sample_categorical</code> 对应的并行粒度上限或循环展开阈值（如从 <code>64</code> 切换为 <code>512</code>）。</li>
+<li><strong><code>MutateComputeLocation</code></strong>：改写 <code>sample_compute_location</code> 的目标循环层级，在“外层缓存复用”与“内层寄存器融合”之间平滑探索。</li>
+</ol>
+<p>变异产生的新决策 $\mathcal{D}'$ 立即通过 <code>Apply(M_0, I, D')</code> 重放，并经过 <strong>Postprocessor</strong>（检查共享内存容量、线程数上限、向量化对齐、合法内存归约等硬件约束）；只有通过全部校验的 Trace 才会被送入 XGBoost 代价模型打分。</p>
+<h3 id="32-xgboost-代价模型与排序损失ranking-loss完整数学推导">3.2 XGBoost 代价模型与排序损失（Ranking Loss）完整数学推导</h3>
+<p>在演化搜索阶段，系统需要在几十毫秒内评估数千个候选 Trace。MetaSchedule 采用基于梯度提升决策树（GBDT / XGBoost）的 <strong>Block 级特征聚合 + 成对排序代价模型</strong>。</p>
+<h4>Step 1：Block 级特征提取与程序级打分聚合</h4>
+<p>对于候选程序 $P_i$ 中的每一个计算块 $b \in \mathcal{B}(P_i)$，特征提取器（<code>PerStoreFeature</code>）从 TensorIR AST 中静态抽取固定维度的硬件微架构特征向量 $\mathbf{x}_b \in \mathbb{R}^d$，主要涵盖四类物理量：</p>
+<ul>
+<li><strong>计算特征</strong>：浮点/整数运算次数（FLOPs）、算术强度近似；</li>
+<li><strong>访存与局部性特征</strong>：各读写 Buffer 的访问步长（Stride）、缓存行触达数（Touched Bytes）、数据复用率（Reuse Ratio）；</li>
+<li><strong>并行与向量化特征</strong>：最外层并行循环长度、向量化宽度、循环展开系数；</li>
+<li><strong>分配与结构特征</strong>：局部缓冲区占用字节数、循环嵌套深度与迭代域乘积。</li>
+</ul>
+<p>由于不同调度（例如是否插入 <code>cache_read</code> / <code>decompose_reduction</code>）产生的 Block 数量 $|\mathcal{B}(P_i)|$ 并不相同，XGBoost 对<strong>每个 Block</strong> 预测一个标量贡献值 $g_\theta(\mathbf{x}_b) = \sum_{t=1}^{T} h_t(\mathbf{x}_b)$（$h_t$ 为第 $t$ 棵回归树），再通过<strong>跨 Block 线性求和</strong>得到整个候选程序 $P_i$ 的代理性能得分：</p>
+<p>\[f_\theta(P_i) = \sum_{b \in \mathcal{B}(P_i)} g_\theta(\mathbf{x}_b)\]</p>
+<blockquote>
+<p><strong>为何求和聚合天然适配异构程序？</strong> 当某个调度通过 <code>cache_read</code> 新增了一个数据搬运 Block，其额外开销与收益会作为独立的特征向量 $\mathbf{x}_{b_{\text{new}}}$ 加入求和项，模型无需改变输入维度即可统一评估任意结构的 TensorIR 程序。</p>
+</blockquote>
+<h4>Step 2：为什么选用排序损失（Ranking Loss）而非均方误差（MSE）？</h4>
+<p>若直接用 MSE 拟合硬件延迟 $y_i = \text{latency}(P_i)$，会面临两个致命缺陷：</p>
+<ol>
+<li><strong>尺度极度偏斜</strong>：同一搜索空间中，劣质调度可能耗时 $50\text{ ms}$，而顶级调度仅耗时 $0.05\text{ ms}$（相差 $10^3$ 倍）。MSE 的平方惩罚会被极慢样本的巨大残差完全主导，导致模型对 $0.05\text{ ms}$ 与 $0.08\text{ ms}$ 之间关键性能差异的分辨能力几乎为零。</li>
+<li><strong>搜索目标是偏序而非绝对值</strong>：演化搜索只需要在同一次调优任务（同一个 Workload）内选出“相对更快”的 Top-$K$ 候选，并不需要精确预测绝对毫秒数。</li>
+</ol>
+<p>因此，MetaSchedule 首先将同一 Workload 下已测样本的真实延迟 $y_i > 0$ 归一化为<strong>相对吞吐标签</strong> $s_i \in (0, 1]$：</p>
+<p>\[s_i = \frac{\min_{k} y_k}{y_i}\]</p>
+<p>显然，实测越快的程序，$s_i$ 越接近 $1$（当前最优者 $s_{\text{best}} = 1$）；慢 $100$ 倍的劣质调度 $s_i = 0.01$。</p>
+<h4>Step 3：Pairwise Logistic Ranking Loss（sRank / LambdaRank 风格）及其一阶/二阶导数推导</h4>
+<p>对于同一 Workload 中任意满足 $s_i > s_j$（即程序 $P_i$ 实测严格快于 $P_j$）的有序样本对 $(i, j)$，定义预测分差 $\Delta_{ij} = f_\theta(P_i) - f_\theta(P_j)$。带权重的成对对数排序损失（Weighted Pairwise Logistic Ranking Loss）定义为：</p>
+<p>\[\mathcal{L}(\theta) = \sum_{(i, j):\, s_i > s_j} w_{ij}\,\log\Big(1 + \exp\big(-\sigma(f_\theta(P_i) - f_\theta(P_j))\big)\Big) + \Omega(\theta)\]</p>
+<p>其中：</p>
+<ul>
+<li>$\sigma > 0$ 为控制 Sigmoid 陡峭度的温度/缩放超参数；</li>
+<li>$w_{ij} \ge 0$ 为样本对权重（例如取 $w_{ij} = |s_i - s_j|$ 或基于排名的 $|\Delta \text{NDCG}_{ij}|$），确保顶部高性能候选之间的排序错误受到远高于底部劣质样本的惩罚；</li>
+<li>$\Omega(\theta) = \sum_{t=1}^{T} \left(\gamma L_t + \frac{1}{2}\lambda \|\mathbf{w}_t\|_2^2\right)$ 为 XGBoost 标准的叶子数 $L_t$ 与叶子权重 $L_2$ 正则项。</li>
+</ul>
+<p>为了在 XGBoost 中通过二阶泰勒展开高效生长决策树，我们必须显式求出一阶梯度（Gradient）与二阶海森（Hessian）。记单对损失为 $\ell_{ij} = w_{ij}\log\left(1 + e^{-\sigma(f_i - f_j)}\right)$，并引入辅助概率项（预测“逆序”的概率）：</p>
+<p>\[p_{ij} \triangleq \frac{1}{1 + \exp\big(\sigma(f_i - f_j)\big)} = \frac{e^{-\sigma(f_i - f_j)}}{1 + e^{-\sigma(f_i - f_j)}} \in (0, 1)\]</p>
+<p>对 $f_i$ 和 $f_j$ 分别求一阶偏导：</p>
+<p>\[\frac{\partial \ell_{ij}}{\partial f_i} = w_{ij} \cdot \frac{-\sigma\, e^{-\sigma(f_i - f_j)}}{1 + e^{-\sigma(f_i - f_j)}} = -\sigma w_{ij} p_{ij}\]</p>
+<p>\[\frac{\partial \ell_{ij}}{\partial f_j} = w_{ij} \cdot \frac{+\sigma\, e^{-\sigma(f_i - f_j)}}{1 + e^{-\sigma(f_i - f_j)}} = +\sigma w_{ij} p_{ij}\]</p>
+<p>直觉校验：如果模型把更快的 $P_i$ 打分低于 $P_j$（$f_i < f_j$），则 $p_{ij} \to 1$，产生强烈的负梯度 $-\sigma w_{ij}$ 推高 $f_i$、正梯度 $+\sigma w_{ij}$ 压低 $f_j$；若 $f_i \gg f_j$，则 $p_{ij} \to 0$，梯度自动衰减为零。</p>
+<p>进一步求二阶偏导（利用 $\frac{d}{dz}\frac{1}{1+e^z} = -\frac{e^z}{(1+e^z)^2} = -p(1-p)$）：</p>
+<p>\[\frac{\partial^2 \ell_{ij}}{\partial f_i^2} = -\sigma w_{ij} \cdot \big(-\sigma p_{ij}(1 - p_{ij})\big) = \sigma^2 w_{ij} p_{ij}(1 - p_{ij}) > 0\]</p>
+<p>\[\frac{\partial^2 \ell_{ij}}{\partial f_j^2} = \sigma^2 w_{ij} p_{ij}(1 - p_{ij}) > 0\]</p>
+<p>对所有包含样本 $i$ 的配对求和，即得到程序 $P_i$ 的总一阶梯度 $G_i$ 与对角二阶海森 $H_i$：</p>
+<p>\[G_i = \sum_{j:\, s_i > s_j} (-\sigma w_{ij} p_{ij}) + \sum_{k:\, s_k > s_i} (+\sigma w_{ki} p_{ki}), \qquad H_i = \sum_{j:\, s_j \neq s_i} \sigma^2 w_{ij} p_{ij}(1 - p_{ij})\]</p>
+<p>由于 $f_\theta(P_i) = \sum_{b \in \mathcal{B}(P_i)} g_\theta(\mathbf{x}_b)$ 对每个 Block 线性可加，根据链式法则，<strong>程序 $P_i$ 下的每一个 Block 特征样本 $\mathbf{x}_b$ 直接继承相同的 $(G_i, H_i)$</strong>。XGBoost 据此按标准精确分裂增益公式生长新树：</p>
+<p>\[\text{Gain} = \frac{1}{2}\left[\frac{G_L^2}{H_L + \lambda} + \frac{G_R^2}{H_R + \lambda} - \frac{(G_L + G_R)^2}{H_L + H_R + \lambda}\right] - \gamma\]</p>
+<h4>Step 4：探索-利用平衡（$\varepsilon$-Greedy Selection）</h4>
+<p>在每一轮演化搜索结束后，MetaSchedule 并非盲目全取 XGBoost 预测的前 $K$ 名（否则早期样本少时容易陷入模型偏差导致的局部死胡同），而是采用 <strong>$\varepsilon$-greedy 策略</strong>：</p>
+<ul>
+<li>以 $(1 - \varepsilon) K$ 的配额选取当前代价模型打分最高的候选程序（<strong>利用 / Exploitation</strong>）；</li>
+<li>以 $\varepsilon K$ 的配额从演化种群中均匀随机抽样（<strong>探索 / Exploration</strong>）。</li>
+</ul>
+<p>这 $K$ 个候选（由 <code>num_trials_per_iter</code> 控制）随后交由多进程 Builder 并行编译并在目标硬件实测，得到的真实耗时写入 <code>./tune_tmp</code> 下的 JSON Database，立即触发下一轮 XGBoost 重训。</p>
+<hr>
+<h2 id="四将自动调优算子无缝接入端到端模型fashionmnist-mlp">四、将自动调优算子无缝接入端到端模型（FashionMNIST MLP）</h2>
+<p>单算子自动调优完成后，如何让整个神经网络受益？MLC 的答案极具模块化美感：<strong><code>IRModule</code> 函数级原地替换</strong>。</p>
+<figure class="book-figure"><img src="../../assets/images/e2e_fashionmnist_mlp_model.png" alt="FashionMNIST MLP 模型结构" loading="lazy" /><figcaption>FashionMNIST MLP 模型结构</figcaption></figure>
+<p>回顾两层 FashionMNIST MLP 的混合模块 <code>MyModuleMixture</code>：</p>
+<ul>
+<li>计算图入口 <code>@R.function def main</code> 负责串联三步：<code>linear0</code>（TensorIR 实现）→ <code>env.relu</code>（PyTorch 外部库）→ <code>env.linear</code>（PyTorch 外部库）；</li>
+<li>参数通过 <code>relax.transform.BindParams(&quot;main&quot;, nd_params)</code> 绑定为常量；</li>
+<li>图层与算子层通过统一的 <strong>Destination-Passing Style（DPS）接口</strong> <code>R.call_dps_packed(&quot;linear0&quot;, (x, w0, b0), out_shape)</code> 解耦。</li>
+</ul>
+<figure class="book-figure"><img src="../../assets/images/auto_prog_optim_optim_flow.png" alt="端到端模型自动程序优化流程" loading="lazy" /><figcaption>端到端模型自动程序优化流程</figcaption></figure>
+<h3 id="端到端自动调优的五步标准工作流">端到端自动调优的五步标准工作流</h3>
+<ol>
+<li><strong>提取单算子并规范化入口符号</strong>：当前 <code>ms.tune_tir</code> 期望输入仅含单个 <code>main</code> 函数的 <code>IRModule</code>，因此通过 <code>with_attr</code> 抽离 <code>linear0</code>：<pre><code class="hljs language-python">mod_linear = tvm.IRModule.from_expr(
+    MyModuleMixture[<span class="hljs-string">&quot;linear0&quot;</span>].with_attr(<span class="hljs-string">&quot;global_symbol&quot;</span>, <span class="hljs-string">&quot;main&quot;</span>)
+)
+</code></pre>
+</li>
+<li><strong>调用 MetaSchedule 调优并编译最优 Trace</strong>：<pre><code class="hljs language-python">target = tvm.target.Target({<span class="hljs-string">&quot;kind&quot;</span>: <span class="hljs-string">&quot;llvm&quot;</span>, <span class="hljs-string">&quot;num-cores&quot;</span>: <span class="hljs-number">1</span>})
+database = ms.tune_tir(
+    mod=mod_linear,
+    target=target,
+    max_trials_global=<span class="hljs-number">64</span>,
+    num_trials_per_iter=<span class="hljs-number">64</span>,
+    work_dir=<span class="hljs-string">&quot;./tune_tmp&quot;</span>,
+)
+sch = ms.tir_integration.compile_tir(database, mod_linear, target)
+</code></pre>
+</li>
+<li><strong>恢复符号名称并定位 <code>GlobalVar</code> 句柄</strong>：将调优后 <code>sch.mod[&quot;main&quot;]</code> 的 <code>&quot;global_symbol&quot;</code> 还原回 <code>&quot;linear0&quot;</code>，并在端到端模块中查出原函数指针 <code>gv</code>：<pre><code class="hljs language-python">MyModuleWithParams2 = relax.transform.BindParams(<span class="hljs-string">&quot;main&quot;</span>, nd_params)(MyModuleMixture)
+new_func = sch.mod[<span class="hljs-string">&quot;main&quot;</span>].with_attr(<span class="hljs-string">&quot;global_symbol&quot;</span>, <span class="hljs-string">&quot;linear0&quot;</span>)
+gv = MyModuleWithParams2.get_global_var(<span class="hljs-string">&quot;linear0&quot;</span>)
+</code></pre>
+</li>
+<li><strong>原地替换函数实现</strong>：调用 <code>MyModuleWithParams2.update_func(gv, new_func)</code>，无需改动 <code>@R.function def main</code> 的任何一行代码。</li>
+<li><strong>重新编译 Relax VM 并验证精度与提速</strong>：使用 <code>tvm.compile</code> + <code>relax.VirtualMachine</code> 验证预测类别一致，并用 <code>vm.module.time_evaluator</code> 确认端到端延迟下降。</li>
+</ol>
+<figure class="book-figure"><img src="../../assets/images/mlc_process.png" alt="通用 MLC 编译流程" loading="lazy" /><figcaption>通用 MLC 编译流程</figcaption></figure>
+<div class="callout"><p><strong>架构本质总结</strong>：无论是单算子手工 Schedule、MetaSchedule 自动调优，还是后续章节的计算图算子融合与外部库替换，在 MLC 眼中全部等价于 <strong><code>IRModule -&gt; IRModule</code> 的纯函数式/模块化程序变换</strong>。正是因为 Relax 图层与 TensorIR 算子层通过 <code>GlobalVar</code> 和 <code>call_dps_packed</code> 的清晰 ABI 隔离，我们才得以将任何自动化搜索器作为可插拔的编译器 Pass 嵌入端到端部署管线。</p>
+</div>
+<hr>
+<h2 id="五深度推导与自测思考题">五、深度推导与自测思考题</h2>
+<details class="problem-details"><summary>深度推导 1：512×512 GEMM 的分块组合空间规模与硬件缓存行剪枝</summary><div class="details-body"><p><strong>问题</strong>：
+设矩阵乘 $C = A \times B$ 的规模为 $M = N = K = 512$（数据类型 <code>float32</code>，单元素 $4\text{ B}$）。</p>
+<ol>
+<li>若分别对 $i, j, k$ 三轴施加 4 级、4 级、2 级 <code>sample_perfect_tile</code>，仅分块组合空间 $|\mathcal{S}_{\text{tile}}|$ 有多大？</li>
+<li>若目标 CPU 的 L1 Cache Line 大小为 $64\text{ B}$、AVX2 SIMD 向量寄存器宽为 $256\text{ bit}$（即 $8$ 个 <code>float32</code>），如何利用硬件约束大幅压缩无效分块？</li>
+</ol>
+<p><strong>完整推导</strong>：</p>
+<ol>
+<li>注意 $512 = 2^9$（单质因子 $p_1 = 2$，指数 $e_1 = 9$）。由隔板法公式 $|\Omega_{\text{tile}}(2^e, n)| = \binom{e + n - 1}{n - 1}$：
+<ul>
+<li>$i$ 轴 4 级分块：$\binom{9 + 4 - 1}{4 - 1} = \binom{12}{3} = \frac{12 \times 11 \times 10}{6} = 220$；</li>
+<li>$j$ 轴 4 级分块：$\binom{12}{3} = 220$；</li>
+<li>$k$ 轴 2 级分块：$\binom{9 + 2 - 1}{2 - 1} = \binom{10}{1} = 10$；</li>
+<li>三轴联合分块空间规模：
+\[|\mathcal{S}_{\text{tile}}| = 220 \times 220 \times 10 = 484{,}000\]
+若再乘上 <code>max_unroll_step</code>（4 选 1）、<code>compute_location</code>（~6 选 1）与缓存读取位置决策，轻松超过 $10^7$。</li>
+</ul>
+</li>
+<li><strong>硬件感知剪枝</strong>：
+<ul>
+<li>最内层向量化维度 $j_{\text{vec}}$ 若不是 $8$（AVX2）或 $16$（一个 $64\text{ B}$ Cache Line）的整数倍，会导致非对齐访存或 SIMD 通道浪费；强约束 $j_{\text{vec}} \in \{8, 16\}$（即指数 $a_{j,4} \in \{3, 4\}$）可直接把 $j$ 轴剩余 3 级的分配空间从 $220$ 骤降至 $\binom{6+2}{2} + \binom{5+2}{2} = 28 + 21 = 49$（剪枝率 $77.7\%$）；</li>
+<li>寄存器微核约束：x86-64 AVX2 仅拥有 $16$ 个 <code>ymm</code> 向量寄存器，累加器矩阵 $i_{\text{reg}} \times (j_{\text{reg}} / 8)$ 必须留出寄存器给 $A, B$ 广播加载（通常满足 $i_{\text{reg}} \cdot (j_{\text{reg}}/8) \le 12$），从而剔除所有会触发 Register Spill（寄存器溢出到栈内存）的巨大内层分块。这正是 MetaSchedule 中 <code>max_innermost_factor</code> 与 Postprocessor 剪枝背后的微架构原理。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>深度推导 2：为什么 Trace 必须记录 ExprRV + decisions，而不能直接硬编码整数？</summary><div class="details-body"><p><strong>问题</strong>：
+在 <code>stochastic_schedule_mm</code> 中，<code>j_factors = sch.sample_perfect_tile(j, n=2)</code> 返回符号变量 <code>ExprRV</code>，并在 <code>sch.trace</code> 中将指令 <code>split(j, factors=v0, v1)</code> 与 <code>decisions={sample_perfect_tile: [8, 16]}</code> 分开记录。如果改成直接调用 Python <code>random.choice</code> 生成整数 <code>8, 16</code> 并调用 <code>sch.split(j, factors=[8, 16])</code>，会对 MetaSchedule 造成什么根本性障碍？</p>
+<p><strong>解析</strong>：</p>
+<ol>
+<li><strong>搜索空间语义丢失</strong>：若用 Python 原生随机数生成字面量 <code>8, 16</code>，Trace 中只会留下一条确定性指令 <code>split(j, factors=[8, 16])</code>。编译器不再知道 <code>8, 16</code> 是一组“受乘积等于 $128$ 约束的可调随机变量”，因此 <code>MutateTileSize</code> 根本无法识别哪些整数可以被变异、以及变异时必须维持什么不变式（如 $\prod f_m = N$）。</li>
+<li><strong>失去增量重放与跨进程序列化能力</strong>：MetaSchedule 的并行编译与分布式 RPC 调优依赖将 <code>Trace</code> 序列化为轻量 JSON 存入 Database。将指令骨架 $\mathcal{I}$ 与决策表 $\mathcal{D}$ 分离后，演化搜索只需拷贝并局部修改极小的决策表 $\mathcal{D} \to \mathcal{D}'$，即可在 C++ 层以微秒级速度重放生成新 <code>IRModule</code>，无需反复回调 Python 解释器重新执行整个调度脚本。</li>
+<li><strong>无法表达跨指令相关性</strong>：若后续某条指令（如 <code>split</code> 另一个辅助缓存块）需要复用同一个随机因子 <code>v1</code>，<code>ExprRV</code> 可以把这一耦合关系显式保存在 DAG 依赖中，确保变异 <code>v1</code> 时所有关联指令同步一致更新，避免产生维度不匹配的非法 IR。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>深度推导 3：XGBoost Pairwise Ranking Loss 中对权重 $w_{ij}$ 的关键作用</summary><div class="details-body"><p><strong>问题</strong>：
+假设在某次调优的实测集合中，共有 4 个候选程序的硬件延迟如下：
+\[y_1 = 0.10\text{ ms},\quad y_2 = 0.12\text{ ms},\quad y_3 = 10.0\text{ ms},\quad y_4 = 12.0\text{ ms}\]
+如果 Pairwise Ranking Loss 对所有有序对均采用等权重 $w_{ij} = 1$，与采用归一化吞吐差权重 $w_{ij} = |s_i - s_j|$（其中 $s_i = \frac{\min_k y_k}{y_i}$）相比，二者对 $(P_1, P_2)$ 和 $(P_3, P_4)$ 这两对样本的梯度贡献有何差异？</p>
+<p><strong>完整推导</strong>：
+首先计算各样本的归一化吞吐标签 $s_i = \frac{0.10}{y_i}$：</p>
+<ul>
+<li>$s_1 = 1.000$</li>
+<li>$s_2 = 0.10 / 0.12 \approx 0.833$</li>
+<li>$s_3 = 0.10 / 10.0 = 0.010$</li>
+<li>$s_4 = 0.10 / 12.0 \approx 0.0083$</li>
+</ul>
+<ol>
+<li><strong>等权重情形（$w_{ij} = 1$）</strong>：
+$(P_1, P_2)$ 与 $(P_3, P_4)$ 的相对倍率完全相同（均为 $1.2\times$ 差距）。当模型初始打分接近时（$p_{12} \approx p_{34} \approx 0.5$），两对样本贡献的一阶梯度绝对值完全一致：
+\[|G_{12}| = |G_{34}| = 0.5\sigma\]
+在真实搜索空间中，劣质调度占据绝对多数（长尾分布），大量像 $(P_3, P_4)$ 这样毫无价值的“慢程序互比”会淹没梯度，导致树分裂被用来区分 $10\text{ ms}$ 和 $12\text{ ms}$，而牺牲了区分 $0.10\text{ ms}$ 和 $0.12\text{ ms}$ 顶部候选的精度。</li>
+<li><strong>吞吐差加权情形（$w_{ij} = |s_i - s_j|$）</strong>：
+<ul>
+<li>顶部关键对权重：$w_{12} = |1.000 - 0.833| = 0.167$；</li>
+<li>底部劣质对权重：$w_{34} = |0.010 - 0.0083| = 0.0017$；</li>
+<li>梯度权重比高达：
+\[\frac{w_{12}}{w_{34}} = \frac{0.167}{0.0017} \approx 98.2\times\]
+由此可见，基于归一化吞吐（或 LambdaRank 的 $|\Delta \text{NDCG}_{ij}|$）的对权重天然将 GBDT 有限的树容量聚焦于<strong>高吞吐头部区域（Top-K）的精细排序</strong>，同时又能用接近 $1$ 的大权重（如 $w_{13} = 0.990$）迅速把劣质区域与头部区域 cleanly 劈开，这正是 MetaSchedule 仅需几十到几百次实测就能逼近最优内核的关键数学保障。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../e2e-assignment/"><span class="pager-dir">← 上一章 (Ch 3.2)</span><span class="pager-title">端到端编译实战作业</span></a>
+        <a class="pager-card next" href="../integration/"><span class="pager-dir">下一章 (Ch 5) →</span><span class="pager-title">与主流 ML 框架集成</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一从确定性调度到-schedule-trace可重放的程序变换代数">一、从确定性调度到 Schedule Trace：可重放的程序变换代数</a></li><li class="toc-h3"><a href="#11-tvmstirschedule-的双轨状态模型">1.1 tvm.s_tir.Schedule 的双轨状态模型</a></li><li class="toc-h2"><a href="#二随机调度变换与搜索空间设计">二、随机调度变换与搜索空间设计</a></li><li class="toc-h3"><a href="#21-符号随机变量symbolic-rv与延迟查表语义">2.1 符号随机变量（Symbolic RV）与延迟查表语义</a></li><li class="toc-h3"><a href="#22-随机调度空间的组合数学推导">2.2 随机调度空间的组合数学推导</a></li><li class="toc-h3"><a href="#23-核心随机采样原语全景">2.3 核心随机采样原语全景</a></li><li class="toc-h3"><a href="#24-交互体验tensorir-逐阶调度变换与-autoscheduling-目标">2.4 交互体验：TensorIR 逐阶调度变换与 AutoScheduling 目标</a></li><li class="toc-h2"><a href="#三metaschedule-引擎剖析trace-演化搜索与-xgboost-排序代价模型">三、MetaSchedule 引擎剖析：Trace 演化搜索与 XGBoost 排序代价模型</a></li><li class="toc-h3"><a href="#31-直接在-trace-上做演化搜索trace-evolution">3.1 直接在 Trace 上做演化搜索（Trace Evolution）</a></li><li class="toc-h3"><a href="#32-xgboost-代价模型与排序损失ranking-loss完整数学推导">3.2 XGBoost 代价模型与排序损失（Ranking Loss）完整数学推导</a></li><li class="toc-h2"><a href="#四将自动调优算子无缝接入端到端模型fashionmnist-mlp">四、将自动调优算子无缝接入端到端模型（FashionMNIST MLP）</a></li><li class="toc-h3"><a href="#端到端自动调优的五步标准工作流">端到端自动调优的五步标准工作流</a></li><li class="toc-h2"><a href="#五深度推导与自测思考题">五、深度推导与自测思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

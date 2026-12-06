@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 2 章（上）：张量程序抽象（TensorIR）基础概念 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="Block、循环轴（S/R）、读写区域与通用算子表示" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/tensor-program/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link active" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 2.1 · 完整译文版</div>
+        <h1 class="chapter-title">第 2 章（上）：张量程序抽象（TensorIR）基础概念</h1>
+        <p class="chapter-subtitle">Block、循环轴（S/R）、读写区域与通用算子表示</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/tensor-program/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本节从模型执行中的基本计算单元——元张量函数出发，引入能够系统化表示并等价变换这些计算单元的核心概念：张量程序抽象及其内置的额外结构信息。</p>
+<h2 id="元张量函数">元张量函数</h2>
+<p>在导论的概览中，我们已经看到机器学习编译（MLC）的过程可以被视为张量函数之间的一系列变换。一个典型的模型执行过程包含若干个计算步骤，用于将张量从输入逐步变换为最终的预测结果，而其中的每一个单元步骤都被称为<strong>元张量函数（primitive tensor function）</strong>。</p>
+<figure class="book-figure"><img src="../assets/images/primitive_tensor_func.png" alt="元张量函数：模型执行中对应单一计算单元的张量函数" loading="lazy" /><figcaption>元张量函数：模型执行中对应单一计算单元的张量函数</figcaption></figure>
+<p>在上图中，张量算子 <code>linear</code>、<code>add</code>、<code>relu</code> 和 <code>softmax</code> 都是元张量函数。值得注意的是，许多不同的抽象形式都可以用来表示（并实现）同一个元张量函数 <code>add</code>（如下图所示）。我们可以选择调用预构建的框架算子库（例如 <code>torch.add</code> 或 <code>numpy.add</code>），也可以利用 Python 中的循环实现。在工程实践中，元张量函数通常使用 C/C++ 等底层语言实现，有时还会混合汇编代码。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_func_abstractions.png" alt="同一元张量函数（add）的不同抽象与实现形式" loading="lazy" /><figcaption>同一元张量函数（add）的不同抽象与实现形式</figcaption></figure>
+<p>许多框架都提供了机器学习编译流程，能够将元张量函数变换为针对特定工作负载（workload）和部署环境更加特化的实现形式。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_func_transformation.png" alt="元张量函数之间的等价程序变换" loading="lazy" /><figcaption>元张量函数之间的等价程序变换</figcaption></figure>
+<p>上图展示了一个将元张量函数 <code>add</code> 的实现变换为另一种实现的示例。右侧的特定代码是一段表示可能优化组合的伪代码：循环被拆分为长度为 <code>4</code> 的单元，其中的 <code>f32x4</code> 加法对应一种特殊的向量加法函数，用于批量完成计算。</p>
+<h2 id="张量程序抽象">张量程序抽象</h2>
+<p>上一节讨论了变换元张量函数的必要性。为了能够高效地完成这类变换，我们需要一种有效的抽象来表示这些程序。</p>
+<p>通常，用于表示元张量函数实现的典型抽象包含以下要素：多维缓冲区（multi-dimensional buffers）、驱动张量计算的循环嵌套（loop nests），以及最终执行运算的计算语句（compute statements）本身。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_func_elements.png" alt="元张量函数（张量程序）中的典型核心要素" loading="lazy" /><figcaption>元张量函数（张量程序）中的典型核心要素</figcaption></figure>
+<p>我们将这类抽象称为<strong>张量程序抽象（tensor program abstraction）</strong>。张量程序抽象的一项重要性质是：它能够通过一系列程序化的变换步骤对程序本身进行改写。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_func_seq_transform.png" alt="对元张量函数施加一系列程序变换原语" loading="lazy" /><figcaption>对元张量函数施加一系列程序变换原语</figcaption></figure>
+<p>例如，我们应当能够借助一组变换原语（<code>split</code>、<code>parallelize</code>、<code>vectorize</code>），将左侧的初始循环程序变换为右侧的目标程序。</p>
+<h3 id="张量程序抽象中的额外结构">张量程序抽象中的额外结构</h3>
+<p>需要重点注意的是，我们并不能对程序施加任意的变换，因为某些计算依赖于循环的执行顺序。幸运的是，我们所关注的大多数元张量函数都具有良好的性质（例如循环迭代之间彼此独立）。</p>
+<p>张量程序可以将这类额外信息作为程序本身的一部分纳入表示之中，从而为程序变换提供便利。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_func_iteration.png" alt="迭代轴属性作为张量程序的额外结构信息" loading="lazy" /><figcaption>迭代轴属性作为张量程序的额外结构信息</figcaption></figure>
+<p>例如，上图中的程序包含了额外的 <code>T.axis.spatial</code> 注解，它表明特定变量 <code>vi</code> 被映射到循环变量 <code>i</code>，并且所有迭代之间都是相互独立的。这一信息对于单纯执行该程序而言并非必需，但在我们对程序进行变换时却非常有用。在此情形下，编译器就能明确知道：只要所有从 <code>0</code> 到 <code>128</code> 的索引元素都被完整访问，就可以安全地对与 <code>vi</code> 相关的循环执行并行化（parallelize）或重排（reorder）操作。</p>
+<h2 id="总结">总结</h2>
+<ul>
+<li><strong>元张量函数（Primitive tensor function）</strong>指模型执行过程中的单个计算单元。
+<ul>
+<li>MLC 流程可以选择对元张量函数的底层实现进行变换。</li>
+</ul>
+</li>
+<li><strong>张量程序（Tensor program）</strong>是表示元张量函数的一种有效抽象。
+<ul>
+<li>其核心要素包括：多维缓冲区、循环嵌套和计算语句。</li>
+<li>可以利用基于程序的变换（program-based transformations）来优化张量程序。</li>
+<li>额外的结构信息能够为程序变换提供更多语义依据。</li>
+</ul>
+</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../introduction/"><span class="pager-dir">← 上一章 (Ch 1)</span><span class="pager-title">机器学习编译导论</span></a>
+        <a class="pager-card next" href="../tensor-case-study/"><span class="pager-dir">下一章 (Ch 2.2) →</span><span class="pager-title">TensorIR 变换与实战案例</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#元张量函数">元张量函数</a></li><li class="toc-h2"><a href="#张量程序抽象">张量程序抽象</a></li><li class="toc-h3"><a href="#张量程序抽象中的额外结构">张量程序抽象中的额外结构</a></li><li class="toc-h2"><a href="#总结">总结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

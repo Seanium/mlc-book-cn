@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MLC：机器学习编译（Machine Learning Compilation 中文双版本） · 完整译文版 · MLC Book</title>
+  <meta name="description" content="陈天奇团队经典开源课程全章逐页精译 + TensorIR / Relax / MetaSchedule 交互精学实验室" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="./index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./guide/" class="">交互精学版</a>
+        <a href="./index.html" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link active" href="./index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="./introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="./tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="./tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="./tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="./end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="./e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="./auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="./integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="./gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="./gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="./graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Part 0 · 完整译文版</div>
+        <h1 class="chapter-title">MLC：机器学习编译（Machine Learning Compilation 中文双版本）</h1>
+        <p class="chapter-subtitle">陈天奇团队经典开源课程全章逐页精译 + TensorIR / Relax / MetaSchedule 交互精学实验室</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="./guide/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>随着人工智能应用日益深入日常生产与业务系统，将前沿 AI 模型部署到多样化的生产环境中已成为一项普遍而关键的工程课题。无论是训练工作负载还是推理工作负载，当系统需要同时支持<strong>模型结构与硬件环境的组合式选择</strong>时，部署工作都会面临严峻挑战。此外，真实生产场景还提出了多维度的优化目标，包括最小化运行时依赖、扩展模型覆盖范围、充分挖掘新兴硬件原语以释放算力性能、降低显存与内存占用，以及向更大规模的计算环境扩展。</p>
+<p>要同时解决训练与推理阶段的上述难题，必须综合运用<strong>机器学习编程抽象</strong>、<strong>学习驱动的自动搜索</strong>、<strong>编译优化</strong>以及<strong>高度优化的算子库运行时</strong>。这些核心主题共同构成了一个处于高速演进中的新兴领域——<strong>机器学习编译（Machine Learning Compilation，MLC）</strong>。在本系列教程中，我们将首次对这一领域的关键要素展开系统而全面的探讨。读者将深入学习用于表征机器学习程序的核心中间表示（IR）抽象、自动化程序优化技术，以及在端到端机器学习部署中统筹优化依赖体积、内存开销与执行性能的方法论。</p>
+<div class="callout"><p><strong>课程参考说明</strong>：本教材内容作为 <a href="https://mlc.ai/summer22">MLC 公开课（MLC Course）</a> 的配套参考讲义与实践教程，系统覆盖从基础抽象到自动调优、GPU 加速与计算图优化的完整知识链路。</p>
+</div>
+<h2 id="全书章节目录与学习地图">全书章节目录与学习地图</h2>
+<p>原版教程按 7 大主题模块组织，并包含 TensorIR 编程习题、端到端编译实战作业以及 GPU 加速上下篇，共 <strong>11 篇核心正课与实践专题</strong>。点击下表中的任意章节即可直接进入对应内容：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">章节编号</th>
+<th style="text-align:left">所属主题</th>
+<th style="text-align:left">章节与专题标题</th>
+<th style="text-align:left">核心内容导览</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Ch 1</strong></td>
+<td style="text-align:left">导论与核心抽象</td>
+<td style="text-align:left"><a href="./introduction/">第 1 章：机器学习编译导论与核心抽象</a></td>
+<td style="text-align:left">MLC 的核心问题与动机、张量函数与计算图抽象、IRModule 与开发/部署分离范式</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 2.1</strong></td>
+<td style="text-align:left">张量程序抽象</td>
+<td style="text-align:left"><a href="./tensor-program/">第 2 章（上）：张量程序抽象（TensorIR）基础概念</a></td>
+<td style="text-align:left">元张量函数、TensorIR 核心要素（Block、空间/规约轴 <code>S</code>/<code>R</code>、读写区域）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 2.2</strong></td>
+<td style="text-align:left">张量程序抽象</td>
+<td style="text-align:left"><a href="./tensor-case-study/">第 2 章（中）：TensorIR 循环变换、Schedule 与矩阵乘实战剖析</a></td>
+<td style="text-align:left">通过 TVMScript 构建与等价变换张量程序：<code>split</code>、<code>reorder</code>、<code>decompose_reduction</code>、<code>parallel</code>、<code>vectorize</code> 实战</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 2.3</strong></td>
+<td style="text-align:left">张量程序抽象</td>
+<td style="text-align:left"><a href="./tensorir-exercises/">第 2 章（下）：TensorIR 专项习题与完整解答剖析</a></td>
+<td style="text-align:left">广播加法、二维卷积（Conv2D）手写 TensorIR 与 Schedule 并行优化专项练习</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 3.1</strong></td>
+<td style="text-align:left">端到端模型执行</td>
+<td style="text-align:left"><a href="./end-to-end/">第 3 章（上）：端到端模型执行与 Relax IRModule 跨层抽象</a></td>
+<td style="text-align:left">在同一 IRModule 中统一表征计算图（Relax）、张量程序（TensorIR）与外部算子库（<code>call_dps_packed</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 3.2</strong></td>
+<td style="text-align:left">端到端模型执行</td>
+<td style="text-align:left"><a href="./e2e-assignment/">第 3 章（下）：端到端模型编译实战作业精解</a></td>
+<td style="text-align:left">FashionMNIST MLP 端到端编译、权重绑定、自定义算子替换与执行性能评测</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 4</strong></td>
+<td style="text-align:left">自动程序优化</td>
+<td style="text-align:left"><a href="./auto-program-optimization/">第 4 章：自动程序优化——随机调度变换与 MetaSchedule 搜索</a></td>
+<td style="text-align:left">随机 Schedule 采样空间、Trace 演化、XGBoost 代价模型与端到端自动调优流程</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 5</strong></td>
+<td style="text-align:left">机器学习框架集成</td>
+<td style="text-align:left"><a href="./integration/">第 5 章：与机器学习框架集成（PyTorch FX / ONNX / 外部算子库）</a></td>
+<td style="text-align:left">从 PyTorch FX 捕获前端计算图、使用 <code>BlockBuilder</code> 构造 Relax IR 与混合调用外部库</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 6.1</strong></td>
+<td style="text-align:left">GPU 硬件加速</td>
+<td style="text-align:left"><a href="./gpu-part1/">第 6 章（上）：GPU 架构映射、线程绑定与向量化访存</a></td>
+<td style="text-align:left">GPU SIMT 执行模型、<code>blockIdx</code>/<code>threadIdx</code> 绑定、滑窗局部性与矩阵乘初阶加速</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 6.2</strong></td>
+<td style="text-align:left">GPU 硬件加速</td>
+<td style="text-align:left"><a href="./gpu-part2/">第 6 章（下）：Shared Memory 分块、Cooperative Fetching 与张量核心</a></td>
+<td style="text-align:left"><code>cache_read</code>/<code>cache_write</code>、片上共享内存协作搬运、寄存器分块与专用硬件指令（Tensorize）映射</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 7</strong></td>
+<td style="text-align:left">计算图优化</td>
+<td style="text-align:left"><a href="./graph-optimization/">第 7 章：计算图优化——模式匹配、算子融合与内存复用</a></td>
+<td style="text-align:left"><code>DataflowBlock</code>、基于模式匹配的算子融合规则、死代码消除（DCE）与端到端图编译闭环</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="推荐阅读与实践方式">推荐阅读与实践方式</h2>
+<ol>
+<li><strong>循序渐进掌握抽象层次</strong>：建议先完成第 1–3 章，建立起“高层计算图（Relax）— 底层元张量函数（TensorIR）— 运行时外部库（PackedFunc）”三位一体的系统心智模型。</li>
+<li><strong>动手验证每一次等价变换</strong>：第 2 章与第 3 章配有专门的编程习题与实战作业（Ch 2.3 与 Ch 3.2），建议结合 TVM / Relax 环境逐行运行代码并观察 IR 变换前后的结构差异与延迟变化。</li>
+<li><strong>结合硬件微架构理解优化本质</strong>：第 4 章（自动调优）与第 6 章（GPU 加速）将循环调度与缓存层次、线程束（Warp）调度、共享内存带宽紧密结合；最后第 7 章回到计算图层级，完成从单算子极致优化到整图融合与内存规划的闭环。</li>
+</ol>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <div></div>
+        <a class="pager-card next" href="./introduction/"><span class="pager-dir">下一章 (Ch 1) →</span><span class="pager-title">机器学习编译导论</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#全书章节目录与学习地图">全书章节目录与学习地图</a></li><li class="toc-h2"><a href="#推荐阅读与实践方式">推荐阅读与实践方式</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="./assets/app.js"></script>
+  
+</body>
+</html>

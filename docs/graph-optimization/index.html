@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 7 章：计算图优化——模式匹配、算子融合与内存复用 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="DataflowBlock、DAG 算子融合规则、死代码消除与全图编译闭环" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/graph-optimization/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link active" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 7 · 完整译文版</div>
+        <h1 class="chapter-title">第 7 章：计算图优化——模式匹配、算子融合与内存复用</h1>
+        <p class="chapter-subtitle">DataflowBlock、DAG 算子融合规则、死代码消除与全图编译闭环</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/graph-optimization/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><h2 id="序言">序言</h2>
+<p>机器学习编译（MLC）中的大多数流程都可以视为张量函数（tensor function）之间的变换。在前面的章节中，我们学习了如何单独对每个元张量函数（primitive tensor function）进行变换。在本章中，我们将讨论计算图（computational graph）层面的高层变换。</p>
+<figure class="book-figure"><img src="../assets/images/mlc-elem-transform.png" alt="以张量函数变换视角看典型的 MLC 流程。" loading="lazy" /><figcaption>以张量函数变换视角看典型的 MLC 流程。</figcaption></figure>
+<h2 id="准备工作">准备工作</h2>
+<p>首先，我们导入所需的依赖库。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># This is needed for deferring annotation parsing in TVMScript</span>
+<span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T, relax <span class="hljs-keyword">as</span> R
+<span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> relax, topi
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+</code></pre>
+<h2 id="模式匹配与重写">模式匹配与重写</h2>
+<p>首先，让我们从下面这个例子开始。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModule</span>:
+<span class="hljs-meta">    @R.function</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">3</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), y: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">3</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        <span class="hljs-keyword">with</span> R.dataflow():
+            lv0 = relax.op.multiply(x, y)
+            gv0 = relax.op.add(lv0, y)
+            R.output(gv0)
+        <span class="hljs-keyword">return</span> gv0
+</code></pre>
+<p><code>MyModule</code> 包含一个 Relax 函数，其中有两个高层算子：<code>relax.op.multiply</code> 和 <code>relax.op.add</code>。我们的目标是找到这两个算子，并将它们替换为对 <code>relax.op.ewise_fma</code> 算子的调用。</p>
+<p>在深入具体实现方法之前，让我们先检视构成 <code>MyModule</code> 的数据结构。每个 <code>IRModule</code> 包含一组函数，而函数体由一组称为抽象语法树（Abstract Syntax Tree, AST）的数据结构组成。</p>
+<pre><code class="hljs language-python">relax_func = MyModule[<span class="hljs-string">&quot;main&quot;</span>]
+</code></pre>
+<p>每个函数都由一个 <code>relax.expr.Function</code> 节点表示。</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">type</span>(relax_func)
+</code></pre>
+<p>函数包含一个参数列表：</p>
+<pre><code class="hljs language-python">relax_func.params
+</code></pre>
+<p>函数还包含一个 <code>body</code> 字段，用于表示函数的返回值以及函数中的一组绑定块（binding block）。</p>
+<pre><code class="hljs language-python">func_body = relax_func.body
+<span class="hljs-built_in">type</span>(func_body)
+</code></pre>
+<p>函数体 <code>SeqExpr</code> 包含一个（绑定）块序列：</p>
+<pre><code class="hljs language-python">func_body.blocks
+</code></pre>
+<pre><code class="hljs language-python">dataflow_block = func_body.blocks[<span class="hljs-number">0</span>]
+</code></pre>
+<p>在这个具体例子中，我们只有一个数据流块（dataflow block），其中包含两条绑定（binding）。每条绑定分别对应以下两行代码之一：</p>
+<pre><code class="hljs language-python">lv0 = relax.op.multiply(x, y)
+gv0 = relax.op.add(lv0, y)
+</code></pre>
+<pre><code class="hljs language-python">dataflow_block.bindings
+</code></pre>
+<pre><code class="hljs language-python">binding = dataflow_block.bindings[<span class="hljs-number">0</span>]
+</code></pre>
+<p>每条绑定都有一个 <code>var</code> 字段，对应绑定语句左侧的变量（<code>lv0</code>、<code>gv0</code>）。</p>
+<pre><code class="hljs language-python">binding.var
+</code></pre>
+<p>而它的 <code>value</code> 字段对应绑定语句的右侧。每个 <code>value</code> 字段都是一个 <code>relax.Call</code> 节点，表示对某个元函数的调用。</p>
+<pre><code class="hljs language-python">binding.value
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/relax_func_data_structure.png" alt="Relax 函数的数据结构" loading="lazy" /><figcaption>Relax 函数的数据结构</figcaption></figure>
+<p>上图总结了该特定函数所涉及的完整数据结构。</p>
+<p>重写程序的一种方法是递归遍历 <code>MyModule</code> 的 AST 并生成变换后的 AST。我们当然可以直接用现有的 Python API 来手写递归遍历，不过借助额外的工具支持可以大幅简化这一过程。下面的代码块遵循一种称为<strong>访问者模式（visitor pattern）</strong>的设计模式，它允许我们访问每一个 AST 节点并将其重写为变换后的版本。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@relax.expr_functor.mutator</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EwiseFMARewriter</span>(relax.PyExprMutator):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">visit_call_</span>(<span class="hljs-params">self, call</span>):
+        call = <span class="hljs-variable language_">self</span>.visit_expr_post_order(call)
+        add_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.add&quot;</span>)
+        multiply_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.multiply&quot;</span>)
+        ewise_fma_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.ewise_fma&quot;</span>)
+
+        <span class="hljs-keyword">if</span> call.op != add_op:
+            <span class="hljs-keyword">return</span> call
+
+        value = <span class="hljs-variable language_">self</span>.lookup_binding(call.args[<span class="hljs-number">0</span>])
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(value, relax.Call) <span class="hljs-keyword">or</span> value.op != multiply_op:
+            <span class="hljs-keyword">return</span> call
+
+        fma_call = relax.Call(
+            ewise_fma_op, [value.args[<span class="hljs-number">0</span>], value.args[<span class="hljs-number">1</span>], call.args[<span class="hljs-number">1</span>]], <span class="hljs-literal">None</span>, <span class="hljs-literal">None</span>
+        )
+        <span class="hljs-keyword">return</span> fma_call
+
+
+updated_fn = EwiseFMARewriter().visit_expr(MyModule[<span class="hljs-string">&quot;main&quot;</span>])
+updated_fn.show()
+</code></pre>
+<p>现在可以运行上述代码。注意，重写结果将 <code>gv0</code> 替换为了融合算子，但代码中仍然保留了 <code>lv0</code>。我们可以使用 <code>remove_all_unused</code> 来进一步化简代码块。</p>
+<pre><code class="hljs language-python">relax.analysis.remove_all_unused(updated_fn).show()
+</code></pre>
+<h2 id="融合线性层与-relu">融合线性层与 ReLU</h2>
+<p>现在我们对计算图重写有了初步体会，接下来在一个端到端模型上尝试这一技术。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Hide outputs</span>
+!wget https://github.com/mlc-ai/web-data/raw/main/models/fasionmnist_mlp_params.pkl
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> pickle <span class="hljs-keyword">as</span> pkl
+mlp_params = pkl.load(<span class="hljs-built_in">open</span>(<span class="hljs-string">&quot;fasionmnist_mlp_params.pkl&quot;</span>, <span class="hljs-string">&quot;rb&quot;</span>))
+</code></pre>
+<p>下面的代码重构了我们在前面章节中使用过的 FashionMNIST MLP 模型。为了简化说明，我们直接使用高层算子（例如 <code>relax.op.add</code> 和 <code>relax.op.matmul</code>）来构建模型。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">create_model</span>():
+    bb = relax.BlockBuilder()
+    x = relax.Var(<span class="hljs-string">&quot;x&quot;</span>, relax.TensorStructInfo((<span class="hljs-number">1</span>, <span class="hljs-number">784</span>), <span class="hljs-string">&quot;float32&quot;</span>))
+    w0 = relax.const(mlp_params[<span class="hljs-string">&quot;w0&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    b0 = relax.const(mlp_params[<span class="hljs-string">&quot;b0&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    w1 = relax.const(mlp_params[<span class="hljs-string">&quot;w1&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    b1 = relax.const(mlp_params[<span class="hljs-string">&quot;b1&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>, [x]):
+        <span class="hljs-keyword">with</span> bb.dataflow():
+            lv0 = bb.emit(relax.op.matmul(x, relax.op.permute_dims(w0)))
+            lv1 = bb.emit(relax.op.add(lv0, b0))
+            lv2 = bb.emit(relax.op.nn.relu(lv1))
+            lv3 = bb.emit(relax.op.matmul(lv2, relax.op.permute_dims(w1)))
+            lv4 = bb.emit(relax.op.add(lv3, b1))
+            gv = bb.emit_output(lv4)
+        bb.emit_func_output(gv)
+
+    <span class="hljs-keyword">return</span> bb.get()
+
+MLPModel = create_model()
+MLPModel.show()
+</code></pre>
+<p>我们的目标是将线性层（<code>matmul</code>）和加法（<code>add</code>）操作“融合（fuse）”到一个分组中。下面的代码通过以下步骤实现这一目标：</p>
+<ul>
+<li>识别 <code>matmul</code> 和 <code>add</code> 模式。</li>
+<li>生成一个新的融合子函数（fused sub-function），在其内部调用 <code>matmul</code> 和 <code>add</code> 算子。</li>
+<li>将原本的 <code>matmul</code> 和 <code>add</code> 替换为对该融合子函数的调用。</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-meta">@relax.expr_functor.mutator</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MatmulAddFusor</span>(relax.PyExprMutator):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, mod: IRModule</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.mod_ = mod
+        <span class="hljs-comment"># cache pre-defined ops</span>
+        <span class="hljs-variable language_">self</span>.add_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.add&quot;</span>)
+        <span class="hljs-variable language_">self</span>.matmul_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.matmul&quot;</span>)
+        <span class="hljs-variable language_">self</span>.counter = <span class="hljs-number">0</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform</span>(<span class="hljs-params">self</span>) -&gt; IRModule:
+        <span class="hljs-keyword">for</span> global_var, func <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.mod_.functions.items():
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(func, relax.Function):
+                <span class="hljs-keyword">continue</span>
+            <span class="hljs-comment"># avoid already fused primitive functions</span>
+            <span class="hljs-keyword">if</span> func.attrs <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> <span class="hljs-string">&quot;Primitive&quot;</span> <span class="hljs-keyword">in</span> func.attrs.keys() <span class="hljs-keyword">and</span> func.attrs[<span class="hljs-string">&quot;Primitive&quot;</span>] != <span class="hljs-number">0</span>:
+                <span class="hljs-keyword">continue</span>
+            updated_func = <span class="hljs-variable language_">self</span>.visit_expr(func)
+            updated_func = relax.analysis.remove_all_unused(updated_func)
+            <span class="hljs-variable language_">self</span>.builder_.update_func(global_var, updated_func)
+
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.builder_.get()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">visit_call_</span>(<span class="hljs-params">self, call</span>):
+        call = <span class="hljs-variable language_">self</span>.visit_expr_post_order(call)
+
+        <span class="hljs-keyword">def</span> <span class="hljs-title function_">match_call</span>(<span class="hljs-params">node, op</span>):
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(node, relax.Call):
+                <span class="hljs-keyword">return</span> <span class="hljs-literal">False</span>
+            <span class="hljs-keyword">return</span> node.op == op
+
+        <span class="hljs-comment"># pattern match matmul =&gt; add</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> match_call(call, <span class="hljs-variable language_">self</span>.add_op):
+            <span class="hljs-keyword">return</span> call
+
+        value = <span class="hljs-variable language_">self</span>.lookup_binding(call.args[<span class="hljs-number">0</span>])
+        <span class="hljs-keyword">if</span> value <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-keyword">return</span> call
+
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> match_call(value, <span class="hljs-variable language_">self</span>.matmul_op):
+            <span class="hljs-keyword">return</span> call
+
+        x = value.args[<span class="hljs-number">0</span>]
+        w = value.args[<span class="hljs-number">1</span>]
+        b = call.args[<span class="hljs-number">1</span>]
+
+        <span class="hljs-comment"># construct a new fused primitive function</span>
+        param_x = relax.Var(<span class="hljs-string">&quot;x&quot;</span> ,relax.TensorStructInfo(x.struct_info.shape, x.struct_info.dtype))
+        param_w = relax.Var(<span class="hljs-string">&quot;w&quot;</span> ,relax.TensorStructInfo(w.struct_info.shape, w.struct_info.dtype))
+        param_b = relax.Var(<span class="hljs-string">&quot;b&quot;</span> ,relax.TensorStructInfo(b.struct_info.shape, b.struct_info.dtype))
+
+        bb = relax.BlockBuilder()
+
+        fn_name = <span class="hljs-string">&quot;fused_matmul_add%d&quot;</span> % (<span class="hljs-variable language_">self</span>.counter)
+        <span class="hljs-variable language_">self</span>.counter += <span class="hljs-number">1</span>
+        <span class="hljs-keyword">with</span> bb.function(fn_name, [param_x, param_w, param_b]):
+            <span class="hljs-keyword">with</span> bb.dataflow():
+                lv0 = bb.emit(relax.op.matmul(param_x, param_w))
+                gv = bb.emit_output(relax.op.add(lv0, param_b))
+            bb.emit_func_output(gv)
+
+        <span class="hljs-comment"># Add Primitive attribute to the fused funtions</span>
+        fused_fn = bb.get()[fn_name].with_attr(<span class="hljs-string">&quot;Primitive&quot;</span>, <span class="hljs-number">1</span>)
+        global_var = <span class="hljs-variable language_">self</span>.builder_.add_func(fused_fn, fn_name)
+
+        <span class="hljs-comment"># construct call into the fused function</span>
+        <span class="hljs-keyword">return</span> relax.Call(global_var, [x, w, b], <span class="hljs-literal">None</span>, <span class="hljs-literal">None</span>)
+
+<span class="hljs-meta">@tvm.ir.transform.module_pass(<span class="hljs-params">opt_level=<span class="hljs-number">2</span>, name=<span class="hljs-string">&quot;MatmulAddFuse&quot;</span></span>)</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">FuseDenseAddPass</span>:
+    <span class="hljs-string">&quot;&quot;&quot;The wrapper for the LowerTensorIR pass.&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform_module</span>(<span class="hljs-params">self, mod, ctx</span>):
+        <span class="hljs-keyword">return</span> MatmulAddFusor(mod).transform()
+
+
+MLPFused = FuseDenseAddPass()(MLPModel)
+MLPFused.show()
+</code></pre>
+<h3 id="为什么要创建子函数">为什么要创建子函数</h3>
+<p>在上面的例子中，我们创建了两个以前缀 <code>fused_matmul_add</code> 命名的子函数。这些子函数的函数体保留了融合算子所要执行运算的完整信息。该重写的另一种替代方案是直接为融合算子创建一个单独的元算子（例如 <code>ewise_fma</code>）。然而，当我们需要融合更多算子时，可能出现的算子组合数量会呈指数级增长。通过子函数将融合后的运算组织在一起，既能为后续的代码降级（lowering）提供同等充分的信息，又无需为每一种融合模式都引入一个专用的高层算子。</p>
+<h2 id="映射到-tensorir-调用">映射到 TensorIR 调用</h2>
+<p>融合后的 <code>IRModule</code> 仅包含对高层算子的调用。为了进行进一步的底层优化与代码生成，我们需要将这些高层元算子翻译为对应的 TensorIR 函数（或环境库函数）。</p>
+<p>下面的代码将高层算子重新映射为对应的 TensorIR 函数。这里我们利用了每个 <code>Mutator</code> 内部的块构建器（block builder），并通过 <code>call_te</code> 返回变换后的值。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@relax.expr_functor.mutator</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LowerToTensorIR</span>(relax.PyExprMutator):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, mod: IRModule, op_map</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.mod_ = mod
+        <span class="hljs-variable language_">self</span>.op_map = {
+            tvm.ir.Op.get(k): v <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> op_map.items()
+        }
+
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">visit_call_</span>(<span class="hljs-params">self, call</span>):
+        call = <span class="hljs-variable language_">self</span>.visit_expr_post_order(call)
+
+        <span class="hljs-keyword">if</span> call.op <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.op_map:
+            <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.op_map[call.op](<span class="hljs-variable language_">self</span>.builder_, call)
+        <span class="hljs-keyword">return</span> call
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform</span>(<span class="hljs-params">self</span>) -&gt; IRModule:
+        <span class="hljs-keyword">for</span> global_var, func <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.mod_.functions.items():
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(func, relax.Function):
+                <span class="hljs-keyword">continue</span>
+            updated_func = <span class="hljs-variable language_">self</span>.visit_expr(func)
+            <span class="hljs-variable language_">self</span>.builder_.update_func(global_var, updated_func)
+
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.builder_.get()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_matmul</span>(<span class="hljs-params">bb, call</span>):
+    x, w = call.args
+    <span class="hljs-keyword">return</span> bb.call_te(topi.nn.matmul, x, w)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_add</span>(<span class="hljs-params">bb, call</span>):
+    a, b = call.args
+    <span class="hljs-keyword">return</span> bb.call_te(topi.add, a, b)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_relu</span>(<span class="hljs-params">bb, call</span>):
+    <span class="hljs-keyword">return</span> bb.call_te(topi.nn.relu, call.args[<span class="hljs-number">0</span>])
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_transpose</span>(<span class="hljs-params">bb, call</span>):
+    <span class="hljs-keyword">return</span> bb.call_te(topi.transpose, call.args[<span class="hljs-number">0</span>], )
+
+op_map = {
+  <span class="hljs-string">&quot;relax.matmul&quot;</span>: map_matmul,
+  <span class="hljs-string">&quot;relax.add&quot;</span>: map_add,
+  <span class="hljs-string">&quot;relax.nn.relu&quot;</span>: map_relu,
+  <span class="hljs-string">&quot;relax.permute_dims&quot;</span>: map_transpose
+}
+
+<span class="hljs-meta">@tvm.ir.transform.module_pass(<span class="hljs-params">opt_level=<span class="hljs-number">0</span>, name=<span class="hljs-string">&quot;LowerToTensorIR&quot;</span></span>)</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LowerToTensorIRPass</span>:
+    <span class="hljs-string">&quot;&quot;&quot;The wrapper for the LowerTensorIR pass.&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform_module</span>(<span class="hljs-params">self, mod, ctx</span>):
+        <span class="hljs-keyword">return</span> LowerToTensorIR(mod, op_map).transform()
+
+
+MLPModelTIR = LowerToTensorIRPass()(MLPFused)
+MLPModelTIR.show()
+</code></pre>
+<p>注意，在上面的代码中，<code>fused_matmul_add0</code> 和 <code>fused_matmul_add1</code> 仍然是高层 Relax 函数，它们内部调用了对应的 TensorIR <code>matmul</code> 和 <code>add</code> 函数。我们可以将它们合并为单个 TensorIR 函数，随后便可用于后续的底层优化与代码生成阶段。</p>
+<pre><code class="hljs language-python">MLPModelFinal = relax.transform.FuseTIR()(MLPModelTIR)
+MLPModelFinal.show()
+</code></pre>
+<h2 id="构建并运行">构建并运行</h2>
+<p>现在我们可以构建最终的模块，并用一张示例图片来测试运行效果。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Hide outputs</span>
+<span class="hljs-keyword">import</span> torch
+<span class="hljs-keyword">import</span> torchvision
+
+test_data = torchvision.datasets.FashionMNIST(
+    root=<span class="hljs-string">&quot;data&quot;</span>,
+    train=<span class="hljs-literal">False</span>,
+    download=<span class="hljs-literal">True</span>,
+    transform=torchvision.transforms.ToTensor()
+)
+test_loader = torch.utils.data.DataLoader(test_data, batch_size=<span class="hljs-number">1</span>, shuffle=<span class="hljs-literal">True</span>)
+class_names = [<span class="hljs-string">&#x27;T-shirt/top&#x27;</span>, <span class="hljs-string">&#x27;Trouser&#x27;</span>, <span class="hljs-string">&#x27;Pullover&#x27;</span>, <span class="hljs-string">&#x27;Dress&#x27;</span>, <span class="hljs-string">&#x27;Coat&#x27;</span>,
+               <span class="hljs-string">&#x27;Sandal&#x27;</span>, <span class="hljs-string">&#x27;Shirt&#x27;</span>, <span class="hljs-string">&#x27;Sneaker&#x27;</span>, <span class="hljs-string">&#x27;Bag&#x27;</span>, <span class="hljs-string">&#x27;Ankle boot&#x27;</span>]
+
+img, label = <span class="hljs-built_in">next</span>(<span class="hljs-built_in">iter</span>(test_loader))
+img = img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">28</span>, <span class="hljs-number">28</span>).numpy()
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> matplotlib.pyplot <span class="hljs-keyword">as</span> plt
+
+plt.figure()
+plt.imshow(img[<span class="hljs-number">0</span>])
+plt.colorbar()
+plt.grid(<span class="hljs-literal">False</span>)
+plt.show()
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Class:&quot;</span>, class_names[label[<span class="hljs-number">0</span>]])
+</code></pre>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MLPModelFinal, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+data_nd = tvm.runtime.tensor(img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>))
+
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd)
+
+pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MLPModule Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<h2 id="讨论">讨论</h2>
+<p>本节再次回到了我们在整门课程中反复强调的主题——计算图之间的<strong>变换（transformation）</strong>。尽管示例非常精简，这一系列变换却完整涵盖了 MLC 流程中两项至关重要的优化：算子融合（fusion）与循环级代码降级（loop-level code lowering）。</p>
+<p>真实世界中的 MLC 流程包含更为强大且健壮的变换。例如，我们刚才实现的融合 Pass 在遇到某个 <code>dense</code>/<code>matmul</code> 算子同时被两个后续 <code>add</code> 算子引用时，可能会产生重复的矩阵乘计算；而健壮的融合 Pass 会检测这种多扇出（multi-fanout）情况并选择跳过。此外，我们也不希望为每一种算子组合手工编写匹配规则；相反，TVM 内置的融合器会直接分析 TensorIR 函数的循环模式，并据此自动做出融合决策。</p>
+<p>值得注意的是，这些变换彼此之间都是可组合（composable）的。例如，我们可以先运行自定义融合器来支持想要探索的新融合模式，然后再将其结果送入内置的融合器来完成其余步骤。</p>
+<figure class="book-figure"><img src="../assets/images/mlc_process.png" alt="MLC 编译流程" loading="lazy" /><figcaption>MLC 编译流程</figcaption></figure>
+<h2 id="总结">总结</h2>
+<ul>
+<li>我们可以通过重写计算图数据结构来优化张量程序。</li>
+<li>可以利用访问者模式（visitor pattern）来重写调用（<code>Call</code>）节点。</li>
+<li>我们可以执行多种计算图变换，例如算子融合以及循环级程序降级。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../gpu-part2/"><span class="pager-dir">← 上一章 (Ch 6.2)</span><span class="pager-title">GPU 硬件加速（下）</span></a>
+        <div></div>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#序言">序言</a></li><li class="toc-h2"><a href="#准备工作">准备工作</a></li><li class="toc-h2"><a href="#模式匹配与重写">模式匹配与重写</a></li><li class="toc-h2"><a href="#融合线性层与-relu">融合线性层与 ReLU</a></li><li class="toc-h3"><a href="#为什么要创建子函数">为什么要创建子函数</a></li><li class="toc-h2"><a href="#映射到-tensorir-调用">映射到 TensorIR 调用</a></li><li class="toc-h2"><a href="#构建并运行">构建并运行</a></li><li class="toc-h2"><a href="#讨论">讨论</a></li><li class="toc-h2"><a href="#总结">总结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

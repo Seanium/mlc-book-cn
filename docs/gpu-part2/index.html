@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 6 章（下）：Shared Memory 分块、Cooperative Fetching 与张量核心 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="cache_read/write、协作搬运、Tensorize 与专用硬件指令映射" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/gpu-part2/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link active" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 6.2 · 完整译文版</div>
+        <h1 class="chapter-title">第 6 章（下）：Shared Memory 分块、Cooperative Fetching 与张量核心</h1>
+        <p class="chapter-subtitle">cache_read/write、协作搬运、Tensorize 与专用硬件指令映射</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/gpu-part2/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在前面的章节中，我们讨论了面向 CPU 和 GPU 环境构建机器学习编译（MLC）流程的方法。本节将聚焦于如何为<strong>专用硬件后端（specialized hardware backends）</strong>构建概念性的编程模型，涵盖硬件专用化趋势、张量化计算块（tensorized block）、专用内存作用域（special memory scope）以及将循环计算块映射到硬件加速指令的张量化（tensorization）机制。</p>
+<h2 id="准备工作">准备工作</h2>
+<p>首先，导入本节所需的依赖库。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T, relax <span class="hljs-keyword">as</span> R
+<span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> relax
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+</code></pre>
+<h2 id="硬件专用化趋势">硬件专用化趋势</h2>
+<figure class="book-figure"><img src="../assets/images/hardware_specialization.png" alt="硬件专用化发展趋势" loading="lazy" /><figcaption>硬件专用化发展趋势</figcaption></figure>
+<p>纵观机器学习硬件的发展格局，近年来一个显著的新兴趋势就是<strong>专用化（specialization）</strong>。传统上，我们在通用标量处理器上构建解决方案，这类处理器一次只能对单个浮点数执行运算。随后出现的向量指令集（如 AVX 和 ARM/Neon）为程序加速提供了有效手段，但同时也为程序编写引入了一定的复杂性。</p>
+<p>而最新的机器学习加速器引入了面向张量计算的专用硬件单元，配备了用于多维数据拷贝以及矩阵/张量计算的专用指令。</p>
+<h3 id="专用代码的核心要素">专用代码的核心要素</h3>
+<p>为了帮助我们更好地理解专用硬件编程的核心要素，让我们先研究下面这段<strong>底层 NumPy（low-level NumPy）</strong>代码。虽然这段代码仍然在 Python 中运行，但它的结构模拟了专用硬件后端中可能发生的一系列典型操作。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">accel_fill_zero</span>(<span class="hljs-params">C</span>):
+    C[:] = <span class="hljs-number">0</span>
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">accel_tmm_add</span>(<span class="hljs-params">C, A, B</span>):
+    C[:] += A @ B.T
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">accel_dma_copy</span>(<span class="hljs-params">reg, dram</span>):
+    reg[:] = dram[:]
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_tmm</span>(<span class="hljs-params">A: np.ndarray, B: np.ndarray, C: np.ndarray</span>):
+    <span class="hljs-comment"># a special accumulator memory</span>
+    C_accumulator = np.empty((<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    A_reg = np.empty((<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    B_reg = np.empty((<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">64</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">64</span>):
+            accel_fill_zero(C_accumulator[:,:])
+            <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">64</span>):
+                accel_dma_copy(A_reg[:], A[i * <span class="hljs-number">16</span> : i * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>, k * <span class="hljs-number">16</span> : k * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>])
+                accel_dma_copy(B_reg[:], B[j * <span class="hljs-number">16</span> : j * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>, k * <span class="hljs-number">16</span> : k * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>])
+                accel_tmm_add(C_accumulator[:,:], A_reg, B_reg)
+            accel_dma_copy(C[i * <span class="hljs-number">16</span> : i * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>, j * <span class="hljs-number">16</span> : j * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>], C_accumulator[:,:])
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/hardware_specialization_abc.png" alt="数据在专用硬件内存区域间的流动" loading="lazy" /><figcaption>数据在专用硬件内存区域间的流动</figcaption></figure>
+<p>上述底层 NumPy 程序包含以下核心要素：</p>
+<ul>
+<li>基本计算单元是一个 $16 \times 16 \times 16$ 的矩阵乘法（<code>accel_tmm_add</code>）。</li>
+<li><code>accel_tmm_add</code> 接收两个输入——<code>A_reg</code> 和 <code>B_reg</code>，并将结果累加到一块累加器内存（accumulator memory）中。</li>
+<li>数据拷贝通过专用的拷贝函数（<code>accel_dma_copy</code>）完成。</li>
+</ul>
+<p>在真实的硬件后端中，我们通常期望 <code>A_reg</code>、<code>B_reg</code> 和 <code>C_accumulator</code> 映射到硬件中的专用内存区域（或寄存器），这些区域被称为<strong>专用内存作用域（special memory scopes）</strong>。此外，在这些专用内存配置上，硬件所能执行的加速操作集合通常是有限的。像 <code>accel_tmm_add</code> 这样的操作可以映射到真实的硬件指令，或者映射到硬件厂商提供的高效内核函数实现。</p>
+<p>我们可以运行下面的代码块，验证这段底层 NumPy 代码的执行结果是否正确。</p>
+<pre><code class="hljs language-python">dtype = <span class="hljs-string">&quot;float32&quot;</span>
+a_np = np.random.rand(<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>).astype(dtype)
+b_np = np.random.rand(<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>).astype(dtype)
+c_tmm = a_np @ b_np.T
+</code></pre>
+<pre><code class="hljs language-python">c_np = np.empty((<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+lnumpy_tmm(a_np, b_np, c_np)
+np.testing.assert_allclose(c_np, c_tmm, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<h3 id="包含张量化计算的代码块">包含张量化计算的代码块</h3>
+<p>我们的一个关键观察是：专用加速器代码并不是以标量计算为单位来组织的。迄今为止我们运行过的大多数 TensorIR 代码，其 <code>block</code> 仅计算输出张量中的单个元素；而许多专用加速器则是直接对张量的<strong>子区域（regions of tensors）</strong>执行计算。TensorIR 中的 <code>block</code> 构造可以帮助我们将这类相关计算组织在一起。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MatmulBlockModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">
+        A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+    </span>) -&gt; <span class="hljs-literal">None</span>:
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;main&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i0, j0, k0 <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">64</span>, <span class="hljs-number">64</span>, <span class="hljs-number">64</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;tmm-16x16&quot;</span>):
+                vi0, vj0, vk0 = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i0, j0, k0])
+                <span class="hljs-keyword">with</span> T.init():
+                    <span class="hljs-keyword">for</span> i1, j1 <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
+                        <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;tmm_init&quot;</span>):
+                            vi1, vj1 = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i1, j1])
+                            C[vi0 * <span class="hljs-number">16</span> + vi1, vj0 * <span class="hljs-number">16</span> + vj1] = T.float32(<span class="hljs-number">0</span>)
+                
+                <span class="hljs-keyword">for</span> i1, j1, k1 <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
+                    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;tmm&quot;</span>):
+                        vi1, vj1, vk1 = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i1, j1, k1])
+                        C[vi0 *<span class="hljs-number">16</span> + vi1, vj0 * <span class="hljs-number">16</span> + vj1] += \
+                            A[vi0 * <span class="hljs-number">16</span> + vi1, vk0 * <span class="hljs-number">16</span> + vk1] * B[vj0 * <span class="hljs-number">16</span> + vj1, vk0 * <span class="hljs-number">16</span> + vk1]
+</code></pre>
+<pre><code class="hljs language-python">MatmulBlockModule.show()
+</code></pre>
+<p>让我们仔细查看下面这个代码块：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;tmm-16x16&quot;</span>):
+    T.reads(A[vi0 * <span class="hljs-number">16</span> : vi0 * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>, vk0 * <span class="hljs-number">16</span> : vk0 * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>], B[vj0 * <span class="hljs-number">16</span> : vj0 * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>, vk0 * <span class="hljs-number">16</span> : vk0 * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>])
+    T.writes(C[vi0 * <span class="hljs-number">16</span> : vi0 * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>, vj0 * <span class="hljs-number">16</span> : vj0 * <span class="hljs-number">16</span> + <span class="hljs-number">16</span>])
+    ...
+</code></pre>
+<p>该代码块从 <code>A</code> 和 <code>B</code> 中各读取一个 $16 \times 16$ 的区域，并写入 <code>C</code> 中对应的 $16 \times 16$ 区域。在这种情况下，该代码块内部包含了子区域计算具体实现的进一步细节。由于此类代码块涵盖了对张量子区域的计算，我们将其称为<strong>张量化块（tensorized block）</strong>。</p>
+<p>我们可以运行下面的代码，验证这个 TensorIR 模块能够产出正确结果。</p>
+<pre><code class="hljs language-python">a_nd = tvm.runtime.tensor(a_np)
+b_nd = tvm.runtime.tensor(b_np)
+
+c_nd = tvm.runtime.tensor(np.empty((<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+
+lib = tvm.<span class="hljs-built_in">compile</span>(MatmulBlockModule, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+lib[<span class="hljs-string">&quot;main&quot;</span>](a_nd, b_nd, c_nd)
+np.testing.assert_allclose(c_nd.numpy(), c_tmm, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<h3 id="变换张量化块外围的循环">变换张量化块外围的循环</h3>
+<p>在这里我们可以执行的一项操作，是对包裹张量计算块的外围循环进行变换。这些循环变换能够帮助我们重新组织外层迭代顺序，从而开启包含不同张量程序变体的优化空间。</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MatmulBlockModule)
+
+block_mm = sch.get_sblock(<span class="hljs-string">&quot;tmm-16x16&quot;</span>)
+i, j, k = sch.get_loops(block_mm)
+
+i0, i1 = sch.split(i, [<span class="hljs-literal">None</span>, <span class="hljs-number">4</span>])
+
+sch.reorder(i0, j, i1, k)
+sch.mod.show()
+</code></pre>
+<h3 id="块化创建张量化块">块化——创建张量化块</h3>
+<p>在大多数场景下，我们最初面对的是包含标量计算的循环。TensorIR 提供了一个名为<strong>块化（blockization）</strong>的原语，能够将循环的子区域组合在一起，形成一个张量化计算块。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MatmulModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">
+        A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+    </span>) -&gt; <span class="hljs-literal">None</span>:
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;main&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;matmul&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    C[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+                C[vi, vj] += A[vi, vk] * B[vj, vk]
+</code></pre>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MatmulModule)
+i, j, k = sch.get_loops(<span class="hljs-string">&quot;matmul&quot;</span>)
+i, ii = sch.split(i, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">16</span>])
+j, ji = sch.split(j, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">16</span>])
+k, ki = sch.split(k, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">16</span>])
+sch.reorder(i, j, k, ii, ji, ki)
+sch.mod.show()
+</code></pre>
+<pre><code class="hljs language-python">block_mm = sch.blockize(ii)
+sch.mod.show()
+</code></pre>
+<h3 id="变换-tensorir-以引入专用内存作用域">变换 TensorIR 以引入专用内存作用域</h3>
+<p>正如我们在底层 NumPy 代码中观察到的，底层 TensorIR 的另一个关键要素是在硬件加速过程中使用的专用内存作用域。</p>
+<p>我们可以使用 <code>cache_read</code> 和 <code>cache_write</code> 来创建中间内存缓存阶段。</p>
+<pre><code class="hljs language-python">A_reg = sch.cache_read(block_mm, <span class="hljs-number">0</span>, storage_scope=<span class="hljs-string">&quot;global.A_reg&quot;</span>)
+B_reg = sch.cache_read(block_mm, <span class="hljs-number">1</span>, storage_scope=<span class="hljs-string">&quot;global.B_reg&quot;</span>)
+sch.compute_at(A_reg, k)
+sch.compute_at(B_reg, k)
+
+write_back_block = sch.cache_write(block_mm, <span class="hljs-number">0</span>, storage_scope=<span class="hljs-string">&quot;global.accumulator&quot;</span>)
+sch.reverse_compute_at(write_back_block, j)
+sch.mod.show()
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/hardware_specialization_abc.png" alt="通过 cache_read 与 cache_write 引入的专用硬件内存数据流" loading="lazy" /><figcaption>通过 cache_read 与 cache_write 引入的专用硬件内存数据流</figcaption></figure>
+<p>这里的 <code>global.A_reg</code> 包含两个部分：<code>global</code> 表示所有线程均可全局访问该内存，而 <code>A_reg</code> 则是该内存的<strong>作用域标签（scope tag）</strong>，为后续编译阶段将其映射到专用硬件区域（如寄存器）提供了依据。</p>
+<h2 id="张量化tensorization">张量化（Tensorization）</h2>
+<p>现在，我们已经在 TensorIR 中创建了一组与各计算阶段相对应的代码块。剩下的步骤是将其中部分张量化块映射到特定的实现，从而对接硬件加速指令。这一映射过程称为<strong>张量化（tensorization）</strong>。</p>
+<p>在执行张量化之前，我们首先需要注册一个<strong>张量原语（TensorIntrin）</strong>，它包含计算的<strong>描述（description）</strong>与<strong>实现（implementation）</strong>两部分。</p>
+<p>编译系统将利用描述部分在 IR 中查找与该计算语义匹配的相关区域，而实现部分则负责将该计算映射为硬件加速指令。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">tmm16_desc</span>(<span class="hljs-params">a: T.handle, b: T.handle, c: T.handle</span>) -&gt; <span class="hljs-literal">None</span>:
+    A = T.match_buffer(a, (<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), <span class="hljs-string">&quot;float32&quot;</span>, offset_factor=<span class="hljs-number">16</span>, scope=<span class="hljs-string">&quot;global.A_reg&quot;</span>)
+    B = T.match_buffer(b, (<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), <span class="hljs-string">&quot;float32&quot;</span>, offset_factor=<span class="hljs-number">16</span>, scope=<span class="hljs-string">&quot;global.B_reg&quot;</span>)
+    C = T.match_buffer(c, (<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), <span class="hljs-string">&quot;float32&quot;</span>, offset_factor=<span class="hljs-number">16</span>,  scope=<span class="hljs-string">&quot;global.accumulator&quot;</span>)
+
+    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;root&quot;</span>):
+        T.reads(C[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>], A[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>], B[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>])
+        T.writes(C[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>])
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;&quot;</span>):
+                vii, vjj, vkk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                C[vii, vjj] = C[vii, vjj] + A[vii, vkk] * B[vjj, vkk]
+
+
+<span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">tmm16_impl</span>(<span class="hljs-params">a: T.handle, b: T.handle, c: T.handle</span>) -&gt; <span class="hljs-literal">None</span>:
+    sa = T.int32()
+    sb = T.int32()
+    sc = T.int32()
+    A = T.match_buffer(a, (<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), <span class="hljs-string">&quot;float32&quot;</span>, offset_factor=<span class="hljs-number">16</span>, strides=[sa, <span class="hljs-number">1</span>], scope=<span class="hljs-string">&quot;global.A_reg&quot;</span>)
+    B = T.match_buffer(b, (<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), <span class="hljs-string">&quot;float32&quot;</span>, offset_factor=<span class="hljs-number">16</span>, strides=[sb, <span class="hljs-number">1</span>], scope=<span class="hljs-string">&quot;global.B_reg&quot;</span>)
+    C = T.match_buffer(c, (<span class="hljs-number">16</span>, <span class="hljs-number">16</span>), <span class="hljs-string">&quot;float32&quot;</span>, offset_factor=<span class="hljs-number">16</span>, strides=[sc, <span class="hljs-number">1</span>], scope=<span class="hljs-string">&quot;global.accumulator&quot;</span>)
+
+    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;root&quot;</span>):
+        T.reads(C[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>], A[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>], B[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>])
+        T.writes(C[<span class="hljs-number">0</span>:<span class="hljs-number">16</span>, <span class="hljs-number">0</span>:<span class="hljs-number">16</span>])
+        T.evaluate(
+            T.call_extern(
+                <span class="hljs-string">&quot;tmm16&quot;</span>,
+                C.access_ptr(<span class="hljs-string">&quot;w&quot;</span>),
+                A.access_ptr(<span class="hljs-string">&quot;r&quot;</span>),
+                B.access_ptr(<span class="hljs-string">&quot;r&quot;</span>),
+                sa,
+                sb,
+                sc,
+                dtype=<span class="hljs-string">&quot;int32&quot;</span>,
+            )
+        )
+
+tvm.s_tir.TensorIntrin.register(<span class="hljs-string">&quot;tmm16&quot;</span>, tmm16_desc, tmm16_impl)
+</code></pre>
+<p>作为前置准备步骤，我们先将规约操作分解为一个初始化块（initialization block）和一个更新步骤（update step）。</p>
+<pre><code class="hljs language-python">sch.decompose_reduction(block_mm, k)
+sch.mod.show()
+</code></pre>
+<p>接下来，我们就可以调用 <code>tensorize</code>，将 <code>block_mm</code>（对应于 <code>matmul_o_update</code> 块）映射为使用 <code>tmm16</code> 的实现。</p>
+<pre><code class="hljs language-python">sch.tensorize(block_mm, <span class="hljs-string">&quot;tmm16&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">sch.mod.show()
+</code></pre>
+<p>在这里，我们使用 <code>T.call_extern</code> 来调用运行环境中的外部函数。下游编译阶段可以非常方便地将该实现直接映射为完成对应运算的硬件指令。</p>
+<p>作为另一种选择，我们也可以将 <code>tmm16</code> 映射到一个实现该张量化计算的微内核（micro-kernel）。下面的代码演示了如何通过 <code>extern &quot;C&quot;</code> 代码实现这一点（如有需要，还可以在其中进一步嵌入内联汇编）。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">tmm_kernel</span>():
+    cc_code = <span class="hljs-string">&quot;&quot;&quot;
+      extern &quot;C&quot; int tmm16(float *cc, float *aa, float *bb, int stride_a, int stride_b, int stride_c) {
+        for (int i = 0; i &lt; 16; ++i) {
+            for (int j = 0; j &lt; 16; ++j) {
+                for (int k = 0; k &lt; 16; ++k) {
+                    cc[i * stride_c + j] += aa[i * stride_a + k] * bb[j * stride_b + k];
+                }
+            }
+        }
+        return 0;
+      }
+    &quot;&quot;&quot;</span>
+    <span class="hljs-keyword">from</span> tvm.contrib <span class="hljs-keyword">import</span> utils, clang
+
+    temp = utils.tempdir()
+    ll_path = temp.relpath(<span class="hljs-string">&quot;temp.ll&quot;</span>)
+    <span class="hljs-comment"># Create LLVM ir from c source code</span>
+    ll_code = clang.create_llvm(cc_code, output=ll_path)
+    <span class="hljs-keyword">return</span> ll_code
+
+sch.annotate(i, <span class="hljs-string">&quot;pragma_import_llvm&quot;</span>, tmm_kernel())
+</code></pre>
+<p>随后，我们可以执行下面的代码块，将张量化计算重定向到自定义的 <code>tmm_kernel</code> 并验证结果。</p>
+<pre><code class="hljs">&lt;!-- todo --&gt;
+&lt;!-- For CI, do not run this part of the code --&gt;
+a_nd = tvm.runtime.tensor(a_np)
+b_nd = tvm.runtime.tensor(b_np)
+
+c_nd = tvm.runtime.tensor(np.empty((1024, 1024), dtype=&quot;float32&quot;))
+
+lib = tvm.compile(sch.mod, target=&quot;llvm&quot;)
+lib[&quot;main&quot;](a_nd, b_nd, c_nd)
+np.testing.assert_allclose(c_nd.numpy(), c_tmm, rtol=1e-5)
+</code></pre>
+<h2 id="进一步讨论">进一步讨论</h2>
+<p>本节涵盖了支持专用硬件的一组核心要素，其中一个最关键的构造便是张量化块（tensorized block）以及围绕张量子区域展开的计算抽象。TensorIR 还在此基础要素之上构建了更多进阶特性：</p>
+<ul>
+<li>专用内存中的布局约束（layout constraints）。</li>
+<li>与线程层级结构（thread hierarchies）的交互。</li>
+</ul>
+<p>受限于单次课程的时间，我们无法在此全部展开，后续将提供相关扩展阅读材料以涵盖这些进阶内容。</p>
+<h2 id="本节小结">本节小结</h2>
+<ul>
+<li>硬件专用化正整体朝着<strong>张量化计算（tensorized computation）</strong>的方向演进。</li>
+<li>围绕张量化块的 TensorIR 调度变换（循环变换、块化、专用内存作用域引入）。</li>
+<li><strong>张量化（Tensorization）</strong>：将循环计算块映射为专用硬件指令或微内核实现的编译过程。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../gpu-part1/"><span class="pager-dir">← 上一章 (Ch 6.1)</span><span class="pager-title">GPU 硬件加速（上）</span></a>
+        <a class="pager-card next" href="../graph-optimization/"><span class="pager-dir">下一章 (Ch 7) →</span><span class="pager-title">计算图优化与算子融合</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#准备工作">准备工作</a></li><li class="toc-h2"><a href="#硬件专用化趋势">硬件专用化趋势</a></li><li class="toc-h3"><a href="#专用代码的核心要素">专用代码的核心要素</a></li><li class="toc-h3"><a href="#包含张量化计算的代码块">包含张量化计算的代码块</a></li><li class="toc-h3"><a href="#变换张量化块外围的循环">变换张量化块外围的循环</a></li><li class="toc-h3"><a href="#块化创建张量化块">块化——创建张量化块</a></li><li class="toc-h3"><a href="#变换-tensorir-以引入专用内存作用域">变换 TensorIR 以引入专用内存作用域</a></li><li class="toc-h2"><a href="#张量化tensorization">张量化（Tensorization）</a></li><li class="toc-h2"><a href="#进一步讨论">进一步讨论</a></li><li class="toc-h2"><a href="#本节小结">本节小结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

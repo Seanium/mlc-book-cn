@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 6 章（上）：GPU 架构映射、线程绑定与向量化访存 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="blockIdx/threadIdx 绑定、窗口化滑窗、局部性优化与矩阵乘初步加速" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/gpu-part1/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link active" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 6.1 · 完整译文版</div>
+        <h1 class="chapter-title">第 6 章（上）：GPU 架构映射、线程绑定与向量化访存</h1>
+        <p class="chapter-subtitle">blockIdx/threadIdx 绑定、窗口化滑窗、局部性优化与矩阵乘初步加速</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/gpu-part1/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在上一章中，我们讨论了 CPU 环境下的机器学习编译（MLC）流程。本章（第一部分）将探讨如何将这些优化方法迁移至 GPU 平台。下文我们将采用 CUDA 术语进行阐述，但同一套核心概念同样适用于其他类型的 GPU 硬件。</p>
+<h2 id="安装依赖包">安装依赖包</h2>
+<p>在本课程中，我们将使用开源机器学习编译框架 TVM 中持续演进的最新特性。以下命令用于安装专为 MLC 课程打包的发行版本。本部分（<strong>第一部分</strong>）的 Notebook 依赖于 CUDA 11 环境。</p>
+<pre><code class="hljs language-bash">python3 -m pip install --pre -U -f https://mlc.ai/wheels mlc-ai-nightly-cu128
+</code></pre>
+<div class="callout"><p><strong>注意</strong>：当前的构建系统暂不支持 GPU，因此本节中的部分代码不会被实际求值执行。</p>
+</div>
+<h2 id="准备工作">准备工作</h2>
+<p>首先，导入本节所需的依赖库。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T, relax <span class="hljs-keyword">as</span> R
+<span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> relax
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+</code></pre>
+<h2 id="gpu-架构">GPU 架构</h2>
+<p>让我们先回顾 GPU 的基本硬件架构。一台典型的 GPU 包含一组流式多处理器（Streaming Multiprocessor，SM），而每个流式多处理器内部又集成有大量计算核心（Core）。GPU 设备具备高度并行的计算能力，允许我们同时并发执行海量任务。</p>
+<figure class="book-figure"><img src="../assets/images/gpu_arch.png" alt="GPU 硬件架构概览（流式多处理器与计算核心层级）" loading="lazy" /><figcaption>GPU 硬件架构概览（流式多处理器与计算核心层级）</figcaption></figure>
+<p>要对 GPU 进行编程，我们需要创建一组线程块（Thread Block），其中每个线程（Thread）映射到流式多处理器中的计算核心，而每个线程块则映射到对应的流式多处理器上执行。</p>
+<figure class="book-figure"><img src="../assets/images/gpu_stream_processors.png" alt="GPU 流式多处理器与线程块/共享内存映射关系" loading="lazy" /><figcaption>GPU 流式多处理器与线程块/共享内存映射关系</figcaption></figure>
+<p>下面我们从一个简单的向量加法示例开始 GPU 编程。以下 TensorIR 程序接收两个输入向量 <code>A</code> 和 <code>B</code>，执行逐元素相加，并将结果写入输出向量 <code>C</code>。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleVecAdd</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>) -&gt; <span class="hljs-literal">None</span>:
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;main&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1024</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                vi = T.axis.remap(<span class="hljs-string">&quot;S&quot;</span>, [i])
+                C[vi] = A[vi] + B[vi]
+</code></pre>
+<p>我们首先将循环 <code>i</code> 拆分（<code>split</code>）为两层嵌套循环。</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModuleVecAdd)
+block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>)
+i, = sch.get_loops(block=block_C)
+i0, i1 = sch.split(i, [<span class="hljs-literal">None</span>, <span class="hljs-number">128</span>])
+sch.mod.show()
+</code></pre>
+<h3 id="gpu-线程块">GPU 线程块</h3>
+<p>接下来，我们将迭代变量绑定（<code>bind</code>）到 GPU 的线程块层级。每个线程由两个索引参数化——<code>threadIdx.x</code> 与 <code>blockIdx.x</code>。在实际应用中，线程索引可以是多维的，但这里我们将其保持在一维形式以简化理解。</p>
+<figure class="book-figure"><img src="../assets/images/gpu_thread_blocks.png" alt="GPU 线程块（blockIdx.x 与 threadIdx.x 一维映射）" loading="lazy" /><figcaption>GPU 线程块（blockIdx.x 与 threadIdx.x 一维映射）</figcaption></figure>
+<pre><code class="hljs language-python">sch.bind(i0, <span class="hljs-string">&quot;blockIdx.x&quot;</span>)
+sch.bind(i1, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+sch.mod.show()
+</code></pre>
+<h3 id="在-gpu-上编译并运行-tensorir-函数">在 GPU 上编译并运行 TensorIR 函数</h3>
+<p>完成调度后，我们可以在 GPU 上编译并测试生成的函数。</p>
+<pre><code class="hljs language-python">rt_mod = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;cuda&quot;</span>)
+
+A_np = np.random.uniform(size=(<span class="hljs-number">1024</span>,)).astype(<span class="hljs-string">&quot;float32&quot;</span>)
+B_np = np.random.uniform(size=(<span class="hljs-number">1024</span>,)).astype(<span class="hljs-string">&quot;float32&quot;</span>)
+A_nd = tvm.runtime.tensor(A_np)
+B_nd = tvm.runtime.tensor(B_np)
+C_nd = tvm.runtime.tensor(np.zeros((<span class="hljs-number">1024</span>,), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+
+rt_mod[<span class="hljs-string">&quot;main&quot;</span>](A_nd, B_nd, C_nd)
+<span class="hljs-built_in">print</span>(A_nd)
+<span class="hljs-built_in">print</span>(B_nd)
+<span class="hljs-built_in">print</span>(C_nd)
+</code></pre>
+<h2 id="滑动窗口求和示例">滑动窗口求和示例</h2>
+<p>现在，我们进一步考察另一个示例——滑动窗口求和（Window Sum）。该程序可以看作一个权重固定为 <code>[1, 1, 1]</code> 的基础版“卷积”算子：我们在输入序列上滑动窗口，并将相邻的三个元素累加求和。</p>
+<figure class="book-figure"><img src="../assets/images/window_sum.png" alt="滑动窗口求和（权重为 1, 1, 1 的一维滑窗计算与共享内存缓存段）" loading="lazy" /><figcaption>滑动窗口求和（权重为 1, 1, 1 的一维滑窗计算与共享内存缓存段）</figcaption></figure>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleWindowSum</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1027</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>) -&gt; <span class="hljs-literal">None</span>:
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;main&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1024</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                vi = T.axis.remap(<span class="hljs-string">&quot;S&quot;</span>, [i])
+                B[vi] = A[vi] + A[vi + <span class="hljs-number">1</span>] + A[vi + <span class="hljs-number">2</span>]
+</code></pre>
+<p>首先，同样将循环绑定到 GPU 线程上。</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModuleWindowSum)
+nthread = <span class="hljs-number">128</span>
+block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>)
+i,  = sch.get_loops(block=block_C)
+i0, i1 = sch.split(i, [<span class="hljs-literal">None</span>, nthread])
+sch.bind(i0, <span class="hljs-string">&quot;blockIdx.x&quot;</span>)
+sch.bind(i1, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+sch.mod.show()
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/gpu_stream_processors.png" alt="GPU 流式多处理器内部的共享内存（Shared Memory）结构" loading="lazy" /><figcaption>GPU 流式多处理器内部的共享内存（Shared Memory）结构</figcaption></figure>
+<p>更重要的是，在这个计算模式中存在显著的数据复用机会。回想一下，每个 GPU 线程块都拥有一片可供块内所有线程共同访问的共享内存（Shared Memory）。我们可以使用 <code>cache_read</code> 原语添加一个中间阶段，将所需的数据片段（对应上图中绿色区域）缓存到共享内存中；待缓存完成后，线程便可直接从共享内存中读取数据。</p>
+<pre><code class="hljs language-python">A_shared = sch.cache_read(block_C, read_buffer_index=<span class="hljs-number">0</span>, storage_scope=<span class="hljs-string">&quot;shared&quot;</span>)
+sch.compute_at(A_shared, i1)
+sch.mod.show()
+</code></pre>
+<p>由于共享内存为同一线程块内的所有线程所共享，我们需要对数据搬运阶段的循环重新拆分，并将内层迭代变量绑定到线程索引上。这种技术称为<strong>协作搬运（Cooperative Fetching）</strong>，即让多个线程协同工作，共同将所需数据从全局内存加载到共享内存中。随后各线程对共享内存的读取模式则可以与搬运阶段不同。</p>
+<pre><code class="hljs language-python">ax = sch.get_loops(A_shared)[-<span class="hljs-number">1</span>]
+ax0, ax1 = sch.split(ax, [<span class="hljs-literal">None</span>, nthread])
+sch.bind(ax1, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+sch.mod.show()
+</code></pre>
+<p>我们可以检查编译生成的底层代码（CUDA 源码）。生成的代码包含两部分：</p>
+<ul>
+<li><strong>主机端（Host）代码</strong>：负责调用 GPU 驱动程序并启动核函数；</li>
+<li><strong>CUDA 核函数（Kernel）代码</strong>：在 GPU 设备上执行相应的并行计算。</li>
+</ul>
+<p>我们可以通过以下代码打印出生成的 CUDA 核函数源码。需要注意的是，实际运行程序时必须同时具备主机端代码与核函数代码，此处打印仅用于快速检视最终的代码生成结果。</p>
+<p>值得注意的是，编译构建过程会自动对共享内存阶段进行存储压缩（Compaction），仅分配当前线程块实际访问到的最小连续区域。</p>
+<pre><code class="hljs language-python">rt_mod = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;cuda&quot;</span>)
+<span class="hljs-built_in">print</span>(rt_mod.imported_modules[<span class="hljs-number">0</span>].get_source())
+</code></pre>
+<h3 id="为其他-gpu-平台生成代码">为其他 GPU 平台生成代码</h3>
+<p>机器学习编译流程通常支持面向多种不同的硬件平台生成代码。只需更改 <code>target</code> 参数，我们就可以直接生成 Metal 代码（Apple 生态下的另一种 GPU 编程模型）。</p>
+<pre><code class="hljs language-python">rt_mod = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;metal&quot;</span>)
+<span class="hljs-built_in">print</span>(rt_mod.imported_modules[<span class="hljs-number">0</span>].get_source())
+</code></pre>
+<h2 id="矩阵乘法">矩阵乘法</h2>
+<p>接下来我们转向一个稍复杂的算子，尝试在 GPU 上优化矩阵乘法（GEMM）。我们将依次介绍两种在 GPU 性能优化中最常用的经典技术。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleMatmul</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1024</span>, <span class="hljs-number">1024</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>) -&gt; <span class="hljs-literal">None</span>:
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;main&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    C[vi, vj] = <span class="hljs-number">0.0</span>
+                C[vi, vj] = C[vi, vj] + A[vi, vk] * B[vk, vj]
+</code></pre>
+<h3 id="局部内存分块">局部内存分块</h3>
+<figure class="book-figure"><img src="../assets/images/gpu_local_blocking.png" alt="GPU 局部内存分块（每线程计算 V×V 局部子矩阵的条带复用示意）" loading="lazy" /><figcaption>GPU 局部内存分块（每线程计算 V×V 局部子矩阵的条带复用示意）</figcaption></figure>
+<p>为了提升整体的内存复用率，我们可以对循环进行分块（Tiling）。具体而言，我们引入线程私有的局部块（Local Tile），使得每个线程只需从 <code>A</code> 和 <code>B</code> 中各自加载一次窄条带（Stripe）数据，随后即可利用这两段条带完成一个 <code>V * V</code> 规模的局部矩阵乘法计算。</p>
+<p>这种局部内存分块策略能够显著降低访存压力，因为每条加载进来的条带中的每个元素都会被重复使用 <code>V</code> 次。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">blocking</span>(<span class="hljs-params">sch,
+             tile_local_y,
+             tile_local_x,
+             tile_block_y,
+             tile_block_x,
+             tile_k</span>):
+    block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>)
+    C_local = sch.cache_write(block_C, <span class="hljs-number">0</span>, <span class="hljs-string">&quot;local&quot;</span>)
+
+    i, j, k = sch.get_loops(block=block_C)
+
+    i0, i1, i2 = sch.split(loop=i, factors=[<span class="hljs-literal">None</span>, tile_block_y, tile_local_y])
+    j0, j1, j2 = sch.split(loop=j, factors=[<span class="hljs-literal">None</span>, tile_block_x, tile_local_x])
+    k0, k1 = sch.split(loop=k, factors=[<span class="hljs-literal">None</span>, tile_k])
+    sch.unroll(k1)
+    sch.reorder(i0, j0, i1, j1, k0, k1, i2, j2)
+    sch.reverse_compute_at(C_local, j1)
+
+    sch.bind(i0, <span class="hljs-string">&quot;blockIdx.y&quot;</span>)
+    sch.bind(j0, <span class="hljs-string">&quot;blockIdx.x&quot;</span>)
+
+    sch.bind(i1, <span class="hljs-string">&quot;threadIdx.y&quot;</span>)
+    sch.bind(j1, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+    sch.decompose_reduction(block_C, k0)
+
+    <span class="hljs-keyword">return</span> sch
+
+sch = tvm.s_tir.Schedule(MyModuleMatmul)
+sch = blocking(sch, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">4</span>)
+sch.mod.show()
+</code></pre>
+<pre><code class="hljs language-python">rt_mod = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;cuda&quot;</span>)
+dev = tvm.cuda(<span class="hljs-number">0</span>)
+A_np = np.random.uniform(size=(<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>)).astype(<span class="hljs-string">&quot;float32&quot;</span>)
+B_np = np.random.uniform(size=(<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>)).astype(<span class="hljs-string">&quot;float32&quot;</span>)
+A_nd = tvm.runtime.tensor(A_np)
+B_nd = tvm.runtime.tensor(B_np)
+C_nd = tvm.runtime.tensor(np.zeros((<span class="hljs-number">1024</span>, <span class="hljs-number">1024</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+
+num_flop = <span class="hljs-number">2</span> * <span class="hljs-number">1024</span> * <span class="hljs-number">1024</span> * <span class="hljs-number">1024</span>
+evaluator = rt_mod.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, dev, number=<span class="hljs-number">10</span>)
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;GEMM-Blocking: %f GFLOPS&quot;</span> % (num_flop / evaluator(A_nd, B_nd, C_nd).mean / <span class="hljs-number">1e9</span>))
+</code></pre>
+<h2 id="共享内存分块">共享内存分块</h2>
+<figure class="book-figure"><img src="../assets/images/gpu_shared_blocking.png" alt="GPU 共享内存分块（同一线程块内相邻线程通过 Shared Memory 复用 A、B 子块）" loading="lazy" /><figcaption>GPU 共享内存分块（同一线程块内相邻线程通过 Shared Memory 复用 A、B 子块）</figcaption></figure>
+<p>我们的第一次尝试尚未考虑处于同一个 GPU 线程块内的相邻线程之间的公共数据需求——实际上，我们可以将它们共同需要的数据提前加载到一片共享内存中供块内所有线程复用。</p>
+<p>以下调度变换实现了这一优化。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">cache_read_and_coop_fetch</span>(<span class="hljs-params">sch, block, nthread, read_idx, read_loc</span>):
+    read_cache = sch.cache_read(block=block, read_buffer_index=read_idx, storage_scope=<span class="hljs-string">&quot;shared&quot;</span>)
+    sch.compute_at(block=read_cache, loop=read_loc)
+    <span class="hljs-comment"># vectorized cooperative fetch</span>
+    inner0, inner1 = sch.get_loops(block=read_cache)[-<span class="hljs-number">2</span>:]
+    inner = sch.fuse(inner0, inner1)
+    _, tx, vec = sch.split(loop=inner, factors=[<span class="hljs-literal">None</span>, nthread, <span class="hljs-number">4</span>])
+    sch.vectorize(vec)
+    sch.bind(tx, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">blocking_with_shared</span>(<span class="hljs-params">
+    sch,
+    tile_local_y,
+    tile_local_x,
+    tile_block_y,
+    tile_block_x,
+    tile_k</span>):
+    block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>)
+    C_local = sch.cache_write(block_C, <span class="hljs-number">0</span>, <span class="hljs-string">&quot;local&quot;</span>)
+
+    i, j, k = sch.get_loops(block=block_C)
+
+    i0, i1, i2 = sch.split(loop=i, factors=[<span class="hljs-literal">None</span>, tile_block_y, tile_local_y])
+    j0, j1, j2 = sch.split(loop=j, factors=[<span class="hljs-literal">None</span>, tile_block_x, tile_local_x])
+    k0, k1 = sch.split(loop=k, factors=[<span class="hljs-literal">None</span>, tile_k])
+
+    sch.reorder(i0, j0, i1, j1, k0, k1, i2, j2)
+    sch.reverse_compute_at(C_local, j1)
+
+    sch.bind(i0, <span class="hljs-string">&quot;blockIdx.y&quot;</span>)
+    sch.bind(j0, <span class="hljs-string">&quot;blockIdx.x&quot;</span>)
+
+    tx = sch.fuse(i1, j1)
+    sch.bind(tx, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+    nthread = tile_block_y * tile_block_x
+    cache_read_and_coop_fetch(sch, block_C, nthread, <span class="hljs-number">0</span>, k0)
+    cache_read_and_coop_fetch(sch, block_C, nthread, <span class="hljs-number">1</span>, k0)
+    sch.decompose_reduction(block_C, k0)
+
+    <span class="hljs-keyword">return</span> sch
+
+sch = tvm.s_tir.Schedule(MyModuleMatmul)
+sch = blocking_with_shared(sch, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>)
+sch.mod.show()
+</code></pre>
+<pre><code class="hljs language-python">rt_mod = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;cuda&quot;</span>)
+dev = tvm.cuda(<span class="hljs-number">0</span>)
+evaluator = rt_mod.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, dev, number=<span class="hljs-number">10</span>)
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;GEMM-Blocking: %f GFLOPS&quot;</span> % (num_flop / evaluator(A_nd, B_nd, C_nd).mean / <span class="hljs-number">1e9</span>))
+</code></pre>
+<h2 id="利用自动程序优化">利用自动程序优化</h2>
+<p>到目前为止，我们都是通过手动编写调度变换来在 GPU 上优化 TensorIR 程序。实际上，我们也可以借助自动程序优化框架对同一个程序进行自动调优。以下代码演示了这一过程；此处我们仅设置了较小的试验次数，运行可能需要几分钟完成。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> tvm.s_tir <span class="hljs-keyword">import</span> meta_schedule <span class="hljs-keyword">as</span> ms
+
+database = ms.tune_tir(
+    mod=MyModuleMatmul,
+    target=<span class="hljs-string">&quot;nvidia/tesla-p100&quot;</span>,
+    max_trials_global=<span class="hljs-number">64</span>,
+    num_trials_per_iter=<span class="hljs-number">64</span>,
+    work_dir=<span class="hljs-string">&quot;./tune_tmp&quot;</span>,
+)
+sch = ms.tir_integration.compile_tir(database, MyModuleMatmul, <span class="hljs-string">&quot;nvidia/tesla-p100&quot;</span>)
+sch.mod.show()
+</code></pre>
+<pre><code class="hljs language-python">rt_mod = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;nvidia/tesla-p100&quot;</span>)
+dev = tvm.cuda(<span class="hljs-number">0</span>)
+evaluator = rt_mod.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, dev, number=<span class="hljs-number">10</span>)
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MetaSchedule: %f GFLOPS&quot;</span> % (num_flop / evaluator(A_nd, B_nd, C_nd).mean / <span class="hljs-number">1e9</span>))
+</code></pre>
+<h2 id="小结">小结</h2>
+<p>本章从另一个维度探讨了机器学习编译（MLC）的核心议题——如何将张量程序变换以适配硬件加速。MLC 编译流程帮助我们将输入模型桥接到不同的 GPU 编程模型与执行环境；在下一章中，我们还将继续深入更多硬件特化（Hardware Specialization）主题。</p>
+<ul>
+<li>典型的 GPU 具有两级并行层级。每个线程由（在 CUDA 术语下的）<code>threadIdx.x</code> 与 <code>blockIdx.x</code> 进行索引（索引也可以是多维的，但在调度中可以融合为一维）。</li>
+<li>共享内存（Shared Memory）用于缓存同一线程块内所有线程共同访问的数据。</li>
+<li>在 GPU 性能优化中，核心原则是最大化内存数据复用。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../integration/"><span class="pager-dir">← 上一章 (Ch 5)</span><span class="pager-title">与主流 ML 框架集成</span></a>
+        <a class="pager-card next" href="../gpu-part2/"><span class="pager-dir">下一章 (Ch 6.2) →</span><span class="pager-title">GPU 硬件加速（下）</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#安装依赖包">安装依赖包</a></li><li class="toc-h2"><a href="#准备工作">准备工作</a></li><li class="toc-h2"><a href="#gpu-架构">GPU 架构</a></li><li class="toc-h3"><a href="#gpu-线程块">GPU 线程块</a></li><li class="toc-h3"><a href="#在-gpu-上编译并运行-tensorir-函数">在 GPU 上编译并运行 TensorIR 函数</a></li><li class="toc-h2"><a href="#滑动窗口求和示例">滑动窗口求和示例</a></li><li class="toc-h3"><a href="#为其他-gpu-平台生成代码">为其他 GPU 平台生成代码</a></li><li class="toc-h2"><a href="#矩阵乘法">矩阵乘法</a></li><li class="toc-h3"><a href="#局部内存分块">局部内存分块</a></li><li class="toc-h2"><a href="#共享内存分块">共享内存分块</a></li><li class="toc-h2"><a href="#利用自动程序优化">利用自动程序优化</a></li><li class="toc-h2"><a href="#小结">小结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 1 章：机器学习编译导论与核心抽象 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="为什么需要 MLC、部署挑战、张量函数与计算图两大抽象层" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/introduction/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link active" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 1 · 完整译文版</div>
+        <h1 class="chapter-title">第 1 章：机器学习编译导论与核心抽象</h1>
+        <p class="chapter-subtitle">为什么需要 MLC、部署挑战、张量函数与计算图两大抽象层</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/introduction/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>机器学习应用无疑已经无处不在。由自然语言处理和语音识别模型驱动的智能家居设备走进了日常生活，计算机视觉模型成为自动驾驶系统的核心骨干，推荐系统则在信息探索过程中持续为我们发掘新内容。</p>
+<p>观察人工智能应用所运行的丰富环境也颇具趣味。推荐系统通常由提供服务的公司部署在云平台上；谈及自动驾驶，我们自然会联想到车载高性能 GPU 或专用计算设备；在手机上，我们用智能应用识别花园里的花卉并了解养护方法；越来越多的物联网（IoT）传感器也将 AI 能力直接内置于微型芯片之中。</p>
+<p>如果进一步深入剖析这些运行环境，其中的多样性甚至更加惊人。即便同属一类环境（例如云端），依然面临硬件架构（ARM 或 x86）、操作系统、容器执行环境、运行时库变体，以及所涉及加速器类型等诸多差异。</p>
+<p>要将一个聪明的机器学习模型从开发阶段真正落地到这些生产环境中，需要相当繁重的工程投入。哪怕是在我们最为熟悉的环境（例如 GPU）上，只要想把机器学习模型扩展到使用非标准算子集合，同样需要大量底层工程工作。</p>
+<p>上述许多例子都与机器学习<strong>推理（inference）</strong>——即在获得模型权重之后进行预测的过程——相关。与此同时，我们也开始看到一个重要趋势：将<strong>训练（training）</strong>过程本身部署到各种不同的环境中。这类应用既源自隐私保护需求（将模型更新保留在用户本地设备上），也源自将模型学习过程扩展到分布式节点集群的需求。多样的建模选择以及推理与训练并存的场景，为机器学习的生产化（productionisation）增添了更多复杂性。</p>
+<figure class="book-figure"><img src="../assets/images/intro-gap.png" alt="机器学习部署中的鸿沟。" loading="lazy" /><figcaption>机器学习部署中的鸿沟。</figcaption></figure>
+<p>本课程研究的核心主题，正是如何将机器学习从开发阶段引入生产环境。我们将学习一系列促进机器学习生产化的方法。机器学习生产化仍然是一个开放且活跃的研究与工程领域，机器学习社区与系统社区仍在不断提出新技术。尽管如此，我们已经能够看到若干共通的脉络正在浮现，而这些脉络正是本课程的主线。</p>
+<h2 id="什么是机器学习编译">什么是机器学习编译</h2>
+<p><strong>机器学习编译（Machine Learning Compilation，简称 MLC）</strong>是将机器学习的执行过程从<strong>开发形态（development form）</strong>转换并优化为<strong>部署形态（deployment form）</strong>的过程。</p>
+<p><strong>开发形态</strong>指我们在开发机器学习模型时所使用的一组要素。典型的开发形态包括使用主流框架（如 PyTorch、TensorFlow 或 JAX）编写的模型描述，以及与之关联的模型权重。</p>
+<p><strong>部署形态</strong>指执行机器学习应用所需的一组要素。它通常包括为支持机器学习模型每一步执行而生成的代码、用于管理资源（如内存）的例程，以及面向应用开发环境的接口（例如用于 Android 应用的 Java API）。</p>
+<figure class="book-figure"><img src="../assets/images/dev-deploy-form.png" alt="开发形态与部署形态。" loading="lazy" /><figcaption>开发形态与部署形态。</figcaption></figure>
+<p>我们使用“编译（compilation）”一词，是因为这一过程可以与传统编译器所做的工作形成紧密类比——编译器接收开发形态的应用程序，并将其编译为可部署的库。然而，机器学习编译在许多方面仍然与传统编译有所不同。</p>
+<p>首先，这一过程并不一定涉及代码生成（code generation）。例如，部署形态可以是一组预定义的库函数，机器学习编译所做的仅仅是将开发形态翻译为对这些库函数的调用。此外，机器学习编译所面对的挑战集合与解决方案集合也截然不同。正因如此，将机器学习编译作为独立于传统编译的专题来系统学习极具价值。不过，我们依然会在机器学习编译中发现并借鉴许多来自传统编译的有用概念。</p>
+<p>机器学习编译过程通常伴随着以下几大目标：</p>
+<p><strong>集成与依赖最小化（Integration and dependency minimization）。</strong>部署过程通常涉及集成——将部署应用所必需的要素组装在一起。例如，如果我们希望让一个 Android 相机应用具备花卉分类能力，就需要组装运行花卉分类模型所需的代码，而不必包含与该模型无关的其他部分（例如无需引入面向自然语言处理应用的词嵌入查表代码）。能够按需组装并最小化必要依赖，对于缩减整体体积以及扩大应用可部署的环境范围都至关重要。</p>
+<p><strong>利用硬件原生加速（Leveraging hardware native acceleration）。</strong>每一种部署环境都配备了自身的一套原生加速技术，其中许多更是专为机器学习设计的。机器学习编译的目标之一，就是充分发挥目标硬件的原生加速能力。我们可以通过构建调用原生加速库的部署形态，或者直接生成利用原生指令（例如 TensorCore）的代码来实现这一目标。</p>
+<p><strong>广义优化（Optimization in general）。</strong>执行同一个模型存在许多等价的实现方式。MLC 的核心主题就是通过多种形式的优化对模型执行进行变换，从而最小化内存占用或提升执行效率。</p>
+<p>这几个目标之间并没有严格的界限。例如，集成与硬件加速本身也可以看作广义优化的一部分。根据具体的应用场景，我们可能只关心某几组特定源模型与生产环境的配对，也可能希望将模型部署到多种环境中，并从中挑选最具性价比的方案。</p>
+<p>尤为重要的是，MLC 并不意味着存在某种一成不变的单一解决方案。事实上，随着硬件种类和模型集合的不断增长，许多 MLC 实践都需要来自不同背景的开发者协同合作：硬件开发者需要为最新硬件的原生加速特性提供支持，机器学习工程师致力于启用更多优化手段，而科学家则不断引入全新的模型结构。</p>
+<h2 id="为什么要学习机器学习编译">为什么要学习机器学习编译</h2>
+<p>本课程将机器学习编译作为一套方法论，以及伴随这套通用方法论而生的工具集合来进行讲授。这些工具既可以与主流机器学习系统协同工作，也可以直接内置于系统内部，为用户创造价值。</p>
+<p>对于在真实工业界落地的<strong>机器学习工程师</strong>而言，MLC 提供了以系统化、原则化方式解决问题的看家本领。它能帮助我们回答诸如“可以采用什么方法论来提升特定目标模型的部署效率与内存效率”，以及“如何将优化模型局部算子的经验泛化为更通用的端到端解决方案”等关键问题。</p>
+<p>对于<strong>机器学习科学家</strong>而言，MLC 提供了更深入的视角，让人看清将模型推向生产环境所需的各个步骤。尽管机器学习框架本身隐藏了一部分复杂性，但一旦我们开始引入新颖的自定义模型结构，或者尝试将模型推送至框架支持不佳的平台，挑战便会接踵而至。机器学习编译同样赋予 ML 科学家洞悉底层机理的机会，帮助解答“为什么我的模型跑得没有预期那么快”以及“可以采取哪些措施来让部署更加高效”等问题。</p>
+<p>对于<strong>硬件提供方</strong>而言，MLC 提供了一套构建机器学习软件栈的通用途径，使其能够充分发挥自研硬件的潜能。它还提供了自动化软件优化的工具，帮助硬件软件栈紧跟新一代硬件与模型演进的步伐，同时将整体工程投入降至最低。</p>
+<p>同样重要的是，机器学习编译技术并非孤立存在。大量 MLC 技术已经应用在、或正在被整合进主流机器学习框架和机器学习部署流水线之中。MLC 正在塑造机器学习软件生态的 API 设计、系统架构与组件衔接方式方面发挥日益关键的作用。</p>
+<p>最后，学习 MLC 本身也是一件充满乐趣的事。借助现代机器学习编译工具集，我们能够一路穿透机器学习模型的高层表达、代码级优化，直至裸机硬件执行。从端到端彻底理解幕后究竟发生了什么，并运用这些知识解决实际问题，确实极具成就感。</p>
+<h2 id="机器学习编译的核心要素">机器学习编译的核心要素</h2>
+<figure class="book-figure"><img src="../assets/images/mlc-elements.png" alt="机器学习编译的核心要素。" loading="lazy" /><figcaption>机器学习编译的核心要素。</figcaption></figure>
+<p>在前几节中，我们从宏观层面讨论了机器学习编译。现在，让我们更深入地探讨机器学习编译的若干核心要素。我们从一个两层神经网络模型的执行示例开始。</p>
+<p>在这个具体模型中，我们首先将输入图像中的像素展平为一个向量；接着施加一个线性变换，将输入图像投影到长度为 200 的向量，并经过 <code>relu</code> 激活函数；最后再将其映射到长度为 10 的向量，该向量的每一个元素对应于图像属于相应类别的可能性。</p>
+<p><strong>张量（Tensor）</strong>是模型执行中最首要、最核心的要素。张量是一个多维数组，用于表示神经网络模型执行过程中的输入、输出以及中间结果。</p>
+<p><strong>张量函数（Tensor functions）</strong>——神经网络的“知识”编码在权重以及一系列接收张量并输出张量的计算之中。我们将这些计算称为张量函数。值得注意的是，一个张量函数并不必然只对应神经网络中的某一个单步计算；部分计算组合乃至整个端到端计算，同样可以被视为一个张量函数。</p>
+<figure class="book-figure"><img src="../assets/images/mlc-elem-transform.png" alt="将机器学习编译过程表示为张量函数变换的示例。" loading="lazy" /><figcaption>将机器学习编译过程表示为张量函数变换的示例。</figcaption></figure>
+<p>在特定的目标环境中，实现同一个模型执行存在多种方式。上图展示了其中的一个例子。值得注意的是，左右两侧存在两处关键差异：</p>
+<p>首先，原本分离的第一个线性变换（linear）与 <code>relu</code> 计算被合并折叠成了一个 <code>linear_relu</code> 函数；其次，现在为这个特定的 <code>linear_relu</code> 函数给出了具体的底层实现。当然，在真实世界的生产场景中，<code>linear_relu</code> 会综合运用各类代码优化技术来实现，我们将在后续课程中逐一介绍其中的多种优化方法。</p>
+<p>MLC 正是将左侧形态变换为右侧形态的过程。在不同场景下，这一变换过程可以手工完成，也可以借助自动转换工具完成，或者将二者结合起来。</p>
+<h3 id="注记抽象与实现">注记：抽象与实现</h3>
+<p>我们可能会注意到一个现象：我们使用了多种不同的方式来表示同一个张量函数。例如，上文中的 <code>linear_relu</code> 既可以表示为计算图中的一个紧凑方框，也可以表示为一段循环嵌套（loop nest）。</p>
+<figure class="book-figure"><img src="../assets/images/mlc-abstraction-impl.png" alt="抽象与实现。" loading="lazy" /><figcaption>抽象与实现。</figcaption></figure>
+<p>我们用<strong>抽象（abstractions）</strong>来指代表示同一个张量函数的不同方式。不同的抽象会明确规定一部分细节，同时隐藏或留白另一些<strong>实现（implementation）</strong>细节。例如，<code>linear_relu</code> 也可以用另一种不同结构的 <code>for</code> 循环来实现。</p>
+<p><strong>抽象</strong>与<strong>实现</strong>或许是整个计算机系统领域最重要的两个关键词。抽象规定了“做什么（what）”，而实现提供了“怎么做（how）”。二者之间并不存在绝对固定的界限。取决于我们观察的视角，这段 <code>for</code> 循环本身同样可以看作一种抽象——因为它既可以由 Python 解释器来执行，也可以被编译为原生汇编代码来运行。</p>
+<p>归根结底，MLC 就是在相同抽象层次或不同抽象层次之间，对张量函数进行变换与组装的过程。接下来，我们将系统学习针对张量函数的各类抽象表示，以及它们如何协同工作，以解决机器学习部署中的核心挑战。</p>
+<h2 id="小结">小结</h2>
+<ul>
+<li>机器学习编译的目标
+<ul>
+<li>集成与依赖最小化</li>
+<li>利用硬件原生加速</li>
+<li>广义优化</li>
+</ul>
+</li>
+<li>为什么要学习机器学习编译
+<ul>
+<li>构建机器学习部署解决方案。</li>
+<li>深入理解现有机器学习框架的底层机理。</li>
+<li>为新兴硬件构建机器学习软件栈。</li>
+</ul>
+</li>
+<li>机器学习编译的核心要素
+<ul>
+<li>张量与张量函数。</li>
+<li>抽象与实现是强有力的系统化思维工具。</li>
+</ul>
+</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../index.html"><span class="pager-dir">← 上一章 (Part 0)</span><span class="pager-title">总览与 MLC 编译地图</span></a>
+        <a class="pager-card next" href="../tensor-program/"><span class="pager-dir">下一章 (Ch 2.1) →</span><span class="pager-title">张量程序抽象（TensorIR）</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#什么是机器学习编译">什么是机器学习编译</a></li><li class="toc-h2"><a href="#为什么要学习机器学习编译">为什么要学习机器学习编译</a></li><li class="toc-h2"><a href="#机器学习编译的核心要素">机器学习编译的核心要素</a></li><li class="toc-h3"><a href="#注记抽象与实现">注记：抽象与实现</a></li><li class="toc-h2"><a href="#小结">小结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

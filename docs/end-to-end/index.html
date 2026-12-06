@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 3 章（上）：端到端模型执行与 Relax IRModule 跨层抽象 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="计算图（Relax）+ 张量程序（TensorIR）+ 外部库（call_dps_packed）统一表示" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/end-to-end/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link active" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 3.1 · 完整译文版</div>
+        <h1 class="chapter-title">第 3 章（上）：端到端模型执行与 Relax IRModule 跨层抽象</h1>
+        <p class="chapter-subtitle">计算图（Relax）+ 张量程序（TensorIR）+ 外部库（call_dps_packed）统一表示</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/end-to-end/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本章介绍如何将底层元张量函数（Primitive Tensor Functions）组织并串联为完整的端到端（End-to-End）神经网络模型执行流程，重点引入 TVM Relax 计算图抽象、<code>call_dps_packed</code> 目标传递调用构造、Dataflow Block 数据流块、外部运行时库集成以及参数绑定变换。</p>
+<h2 id="序言">序言</h2>
+<figure class="book-figure"><img src="../assets/images/tensor_func_linear_relu.png" alt="Linear ReLU 变换示意图" loading="lazy" /><figcaption>Linear ReLU 变换示意图</figcaption></figure>
+<p>机器学习编译（MLC）的大多数流程都可以看作张量函数（Tensor Function）之间的变换。在接下来的内容中，我们主要希望回答以下两个问题：</p>
+<ul>
+<li>有哪些可行的抽象（Abstraction）可以用来表示张量函数？</li>
+<li>在这些张量函数之间存在哪些可行的变换（Transformation）？</li>
+</ul>
+<p>在上一讲中，我们聚焦于元张量函数（Primitive Tensor Functions）。在本讲中，我们将探讨如何构建端到端（End-to-End）的模型。</p>
+<h2 id="准备工作">准备工作</h2>
+<p>首先，我们导入必要的依赖库并准备辅助工具。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T, relax <span class="hljs-keyword">as</span> R
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> relax
+<span class="hljs-keyword">import</span> IPython
+</code></pre>
+<h3 id="加载数据集">加载数据集</h3>
+<p>作为一个具体示例，我们将在 FashionMNIST 数据集上使用一个神经网络模型。以下代码从 <code>torchvision</code> 下载数据并将其准备为 NumPy 数组格式。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> torchvision
+<span class="hljs-keyword">import</span> torch
+test_data = torchvision.datasets.FashionMNIST(
+    root=<span class="hljs-string">&quot;data&quot;</span>,
+    train=<span class="hljs-literal">False</span>,
+    download=<span class="hljs-literal">True</span>,
+    transform=torchvision.transforms.ToTensor()
+)
+test_loader = torch.utils.data.DataLoader(test_data, batch_size=<span class="hljs-number">1</span>, shuffle=<span class="hljs-literal">True</span>)
+class_names = [<span class="hljs-string">&#x27;T-shirt/top&#x27;</span>, <span class="hljs-string">&#x27;Trouser&#x27;</span>, <span class="hljs-string">&#x27;Pullover&#x27;</span>, <span class="hljs-string">&#x27;Dress&#x27;</span>, <span class="hljs-string">&#x27;Coat&#x27;</span>,
+               <span class="hljs-string">&#x27;Sandal&#x27;</span>, <span class="hljs-string">&#x27;Shirt&#x27;</span>, <span class="hljs-string">&#x27;Sneaker&#x27;</span>, <span class="hljs-string">&#x27;Bag&#x27;</span>, <span class="hljs-string">&#x27;Ankle boot&#x27;</span>]
+
+img, label = <span class="hljs-built_in">next</span>(<span class="hljs-built_in">iter</span>(test_loader))
+img = img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">28</span>, <span class="hljs-number">28</span>).numpy()
+</code></pre>
+<p>我们可以绘制出待预测的图像样本。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> matplotlib.pyplot <span class="hljs-keyword">as</span> plt
+
+plt.figure()
+plt.imshow(img[<span class="hljs-number">0</span>])
+plt.colorbar()
+plt.grid(<span class="hljs-literal">False</span>)
+plt.show()
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Class:&quot;</span>, class_names[label[<span class="hljs-number">0</span>]])
+</code></pre>
+<h3 id="下载模型参数">下载模型参数</h3>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Hide outputs</span>
+!wget https://github.com/mlc-ai/web-data/raw/main/models/fasionmnist_mlp_params.pkl
+</code></pre>
+<h2 id="端到端模型集成">端到端模型集成</h2>
+<p>在本章中，我们将以下图所示的模型作为示例。这是一个由两个线性层（Linear）和一个 ReLU 激活函数组成的两层神经网络。为了保持简洁，我们省略了最后的 Softmax 层。虽然输出的得分未经归一化，但得分的最大值依然对应概率最高的类别。</p>
+<figure class="book-figure"><img src="../assets/images/e2e_fashionmnist_mlp_model.png" alt="FashionMNIST MLP 模型结构图" loading="lazy" /><figcaption>FashionMNIST MLP 模型结构图</figcaption></figure>
+<p>让我们先回顾该模型的 NumPy 实现。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">numpy_mlp</span>(<span class="hljs-params">data, w0, b0, w1, b1</span>):
+    lv0 = data @ w0.T + b0
+    lv1 = np.maximum(lv0, <span class="hljs-number">0</span>)
+    lv2 = lv1 @ w1.T + b1
+    <span class="hljs-keyword">return</span> lv2
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> pickle <span class="hljs-keyword">as</span> pkl
+mlp_params = pkl.load(<span class="hljs-built_in">open</span>(<span class="hljs-string">&quot;fasionmnist_mlp_params.pkl&quot;</span>, <span class="hljs-string">&quot;rb&quot;</span>))
+res = numpy_mlp(img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>),
+                mlp_params[<span class="hljs-string">&quot;w0&quot;</span>],
+                mlp_params[<span class="hljs-string">&quot;b0&quot;</span>],
+                mlp_params[<span class="hljs-string">&quot;w1&quot;</span>],
+                mlp_params[<span class="hljs-string">&quot;b1&quot;</span>])
+<span class="hljs-built_in">print</span>(res)
+pred_kind = res.argmax(axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(pred_kind)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;NumPy-MLP Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<p>上述示例代码展示了通过高层数组运算执行端到端模型推理的过程。</p>
+<p>同样地，从 MLC 的视角出发，我们希望穿透这些高层数组计算的表面，看清其底层执行细节。</p>
+<p>为了直观展示底层细节，我们再次使用底层风格（Low-level）的 NumPy 来编写示例：</p>
+<ul>
+<li>在必要时使用显式循环代替数组算子函数，以展示可能的循环计算过程。</li>
+<li>尽可能总是通过 <code>numpy.empty</code> 显式分配数组，并将它们作为参数传递。</li>
+</ul>
+<p>下面的代码块展示了同一个模型的底层 NumPy 实现。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_linear0</span>(<span class="hljs-params">X: np.ndarray, W: np.ndarray, B: np.ndarray, Z: np.ndarray</span>):
+    Y = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">784</span>):
+                <span class="hljs-keyword">if</span> k == <span class="hljs-number">0</span>:
+                    Y[i, j] = <span class="hljs-number">0</span>
+                Y[i, j] = Y[i, j] + X[i, k] * W[j, k]
+
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            Z[i, j] = Y[i, j] + B[j]
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_relu0</span>(<span class="hljs-params">X: np.ndarray, Y: np.ndarray</span>):
+     <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            Y[i, j] = np.maximum(X[i, j], <span class="hljs-number">0</span>)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_linear1</span>(<span class="hljs-params">X: np.ndarray, W: np.ndarray, B: np.ndarray, Z: np.ndarray</span>):
+    Y = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">10</span>):
+            <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                <span class="hljs-keyword">if</span> k == <span class="hljs-number">0</span>:
+                    Y[i, j] = <span class="hljs-number">0</span>
+                Y[i, j] = Y[i, j] + X[i, k] * W[j, k]
+
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">10</span>):
+            Z[i, j] = Y[i, j] + B[j]
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mlp</span>(<span class="hljs-params">data, w0, b0, w1, b1</span>):
+    lv0 = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    lnumpy_linear0(data, w0, b0, lv0)
+
+    lv1 = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    lnumpy_relu0(lv0, lv1)
+
+    out = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    lnumpy_linear1(lv1, w1, b1, out)
+    <span class="hljs-keyword">return</span> out
+
+result =lnumpy_mlp(
+    img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>),
+    mlp_params[<span class="hljs-string">&quot;w0&quot;</span>],
+    mlp_params[<span class="hljs-string">&quot;b0&quot;</span>],
+    mlp_params[<span class="hljs-string">&quot;w1&quot;</span>],
+    mlp_params[<span class="hljs-string">&quot;b1&quot;</span>])
+
+pred_kind = result.argmax(axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Low-level Numpy MLP Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<h2 id="在-tvmscript-中构建端到端-irmodule">在 TVMScript 中构建端到端 IRModule</h2>
+<p>有了底层 NumPy 示例作为参照，我们现在可以引入一种用于端到端模型执行的 MLC 抽象。下面的代码块展示了该模型的 TVMScript 实现。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">relu0</span>(<span class="hljs-params">x: T.handle, y: T.handle</span>):
+        n = T.int64()
+        X = T.match_buffer(x, (<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>)
+        Y = T.match_buffer(y, (<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, n):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+                vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+                Y[vi, vj] = T.<span class="hljs-built_in">max</span>(X[vi, vj], T.float32(<span class="hljs-number">0</span>))
+
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">linear0</span>(<span class="hljs-params">x: T.handle,
+                w: T.handle,
+                b: T.handle,
+                z: T.handle</span>):
+        m, n, k = T.int64(), T.int64(), T.int64()
+        X = T.match_buffer(x, (<span class="hljs-number">1</span>, m), <span class="hljs-string">&quot;float32&quot;</span>)
+        W = T.match_buffer(w, (n, m), <span class="hljs-string">&quot;float32&quot;</span>)
+        B = T.match_buffer(b, (n, ), <span class="hljs-string">&quot;float32&quot;</span>)
+        Z = T.match_buffer(z, (<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>)
+        Y = T.alloc_buffer((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, n, m):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    Y[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+                Y[vi, vj] = Y[vi, vj] + X[vi, vk] * W[vj, vk]
+        <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, n):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Z&quot;</span>):
+                vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+                Z[vi, vj] = Y[vi, vj] + B[vj]
+
+<span class="hljs-meta">    @R.function</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             w0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             b0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             w1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, <span class="hljs-string">&quot;n&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             b1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        m, n, k = T.int64(), T.int64(), T.int64()
+        <span class="hljs-keyword">with</span> R.dataflow():
+            lv0 = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (x, w0, b0), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+            lv1 = R.call_dps_packed(<span class="hljs-string">&quot;relu0&quot;</span>, (lv0, ), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+            out = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (lv1, w1, b1), R.Tensor((<span class="hljs-number">1</span>, k), <span class="hljs-string">&quot;float32&quot;</span>))
+            R.output(out)
+        <span class="hljs-keyword">return</span> out
+</code></pre>
+<p>上述代码包含两种不同类型的函数：上一讲中见过的元张量函数（<code>T.prim_func</code>），以及一种全新的 <code>R.function</code>（Relax 函数）。Relax 函数是一种用于表示高层神经网络执行的新型抽象。</p>
+<p>同样地，将 TVMScript 代码与底层 NumPy 代码并排对照、逐一检查其中的对应元素会非常有帮助，接下来我们将详细剖析每一个组成要素。由于我们已经学习过元张量函数，因此这里重点关注高层执行部分。</p>
+<figure class="book-figure"><img src="../assets/images/e2e_compare_to_lnumpy.png" alt="TVMScript 与底层 NumPy 代码并排对照" loading="lazy" /><figcaption>TVMScript 与底层 NumPy 代码并排对照</figcaption></figure>
+<h3 id="计算图视图">计算图视图</h3>
+<figure class="book-figure"><img src="../assets/images/e2e_computational_graph_call_tir.png" alt="TensorIR 计算图视图" loading="lazy" /><figcaption>TensorIR 计算图视图</figcaption></figure>
+<p>使用“图”来可视化高层模型的执行通常非常有帮助。上图即为 <code>main</code> 函数的图视图：</p>
+<ul>
+<li>图中的每个方框对应一个计算操作（Operation）。</li>
+<li>有向箭头对应中间张量（Intermediate Tensors）的输入与输出流向。</li>
+</ul>
+<p>我们在之前的课程中已经见过此类可视化表示。这种图本身就可以被视为一种抽象，在机器学习框架中通常被称为<strong>计算图（Computational Graph）</strong>。</p>
+<h3 id="calldpspacked-构造"><code>call_dps_packed</code> 构造</h3>
+<p>你可能已经注意到，计算图中的每一步操作都包含一个 <code>R.call_dps_packed</code> 调用。正是这个构造将底层元张量函数引入了高层计算图中：</p>
+<pre><code class="hljs language-python">lv0 = R.call_dps_packed(linear0, (x, w0, b0), (<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<p>为了解释 <code>R.call_dps_packed</code> 的语义，让我们来看它在底层 NumPy 中的等价实现：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_call_dps_packed</span>(<span class="hljs-params">prim_func, inputs, shape, dtype</span>):
+    res = np.empty(shape, dtype=dtype)
+    prim_func(*inputs, res)
+    <span class="hljs-keyword">return</span> res
+</code></pre>
+<p>具体而言，<code>call_dps_packed</code> 接收一个元张量函数（<code>prim_func</code>）以及一组输入张量列表。随后它会分配一个输出张量 <code>res</code>，并将所有输入和该输出张量一同传递给 <code>prim_func</code>。当 <code>prim_func</code> 执行完毕、计算结果填充到 <code>res</code> 后，再将该结果返回。</p>
+<p>需要注意的是，<code>lnumpy_call_dps_packed</code> 仅是用于说明 <code>R.call_dps_packed</code> 语义的参考实现。在实际系统中，底层可以采用多种不同方式来优化执行。例如，我们可以选择预先统一分配好所有输出张量的内存，然后再启动执行——我们将在后续章节中深入介绍这些内存规划技术。</p>
+<p>一个很自然的问题是：为什么我们需要 <code>call_dps_packed</code> 构造？这是因为我们的元张量函数遵循如下调用约定（Calling Convention）：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">low_level_prim_func</span>(<span class="hljs-params">in0, in1, ..., out</span>):
+    <span class="hljs-comment"># implementations</span>
+</code></pre>
+<p>这种约定被称为<strong>目标传递风格（Destination-Passing Style，简称 DPS）</strong>。其核心思想是：输入张量和输出张量都在外部显式分配，再作为参数传入底层元函数。这种风格在底层算子库设计中十分常见，它使得高层框架可以自主掌控内存分配策略。需要注意的是，并非所有张量算子都能以这种风格表示（特别是那些输出形状依赖于输入数据内容的算子）。尽管如此，在工程实践中，只要可行，将底层函数编写为目标传递风格通常都非常有益。</p>
+<p>虽然我们也可以通过显式分配中间结果并逐个调用函数的方式，将目标传递风格的函数拼装起来，但要把下面这样的代码直接转化为计算图形式却非常困难：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mlp</span>(<span class="hljs-params">data, w0, b0, w1, b1</span>):
+    lv0 = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    lnumpy_linear0(data, w0, b0, lv0)
+
+    lv1 = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    lnumpy_relu0(lv0, lv1)
+
+    out = np.empty((<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    lnumpy_linear1(lv1, w1, b1, out)
+    <span class="hljs-keyword">return</span> out
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/e2e_computational_graph_numpy.png" alt="底层 NumPy 直接连线的失败计算图尝试" loading="lazy" /><figcaption>底层 NumPy 直接连线的失败计算图尝试</figcaption></figure>
+<p>我们当然可以尝试一下。上图展示了一次“失败的尝试”：仅仅简单地把函数参数连到对应函数节点上，试图将 <code>lnumpy_mlp</code> 强行画成类似计算图的形式。</p>
+<p>我们会发现，这样做丢失了前述计算图的若干优良性质。具体来说，标准计算图通常具备以下性质：</p>
+<ul>
+<li>指向方框的每一条入边（Input Edge）都对应操作的输入。</li>
+<li>从方框出发的每一条出边（Outgoing Edge）都对应操作的输出。</li>
+<li>只要满足有向边的拓扑序（Topological Order），各个操作可以任意重排执行顺序。</li>
+</ul>
+<p>当然，我们仍然可以通过区分输入边与输出边来扩展图的定义，但这会让围绕该抽象所编写的图变换（Transformations）变得复杂得多。</p>
+<p>因此，回到 <code>call_dps_packed</code>，这里的核心洞察在于：我们希望把底层的内存分配以及显式写入细节隐藏起来。用更形式化的术语来说，我们希望计算图中的函数是<strong>纯函数（Pure）</strong>或<strong>无副作用（Side-Effect Free）</strong>的。</p>
+<p>一个函数被称为<strong>纯函数</strong>或<strong>无副作用</strong>，当且仅当它只读取其输入并通过输出返回结果，而不会修改程序的其他任何部分（例如递增一个全局计数器或原地修改外部缓冲区）。</p>
+<p><strong><code>call_dps_packed</code></strong> 正是这样一种机制：它隐藏了调用底层元函数时的内存分配与原地写入细节，从而使这些调用能够以纯函数节点的形式暴露在高层计算图中。</p>
+<p>我们同样可以在底层 NumPy 中直观体会 <code>call_dps_packed</code> 的作用。既然已经定义了 <code>lnumpy_call_dps_packed</code>，我们就可以把底层 NumPy 的执行代码重写如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mlp_with_call_dps_packed</span>(<span class="hljs-params">data, w0, b0, w1, b1</span>):
+    lv0 = lnumpy_call_dps_packed(lnumpy_linear0, (data, w0, b0), (<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    lv1 = lnumpy_call_dps_packed(lnumpy_relu0, (lv0, ), (<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    out = lnumpy_call_dps_packed(lnumpy_linear1, (lv1, w1, b1), (<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">return</span> out
+
+result = lnumpy_mlp_with_call_dps_packed(
+    img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>),
+    mlp_params[<span class="hljs-string">&quot;w0&quot;</span>],
+    mlp_params[<span class="hljs-string">&quot;b0&quot;</span>],
+    mlp_params[<span class="hljs-string">&quot;w1&quot;</span>],
+    mlp_params[<span class="hljs-string">&quot;b1&quot;</span>])
+
+pred_kind = np.argmax(result, axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Low-level Numpy with CallTIR Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<p>在实际部署中，最底层的实现仍然会包含显式内存分配，因此 <code>call_dps_packed</code> 的主要目的在于让我们在生成最终底层实现之前，能够继续在计算图层面顺畅地进行各种高层优化与变换。</p>
+<h3 id="dataflow-block数据流块">Dataflow Block（数据流块）</h3>
+<p>Relax 函数中的另一个重要元素是 <code>R.dataflow()</code> 作用域标注：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">with</span> R.dataflow():
+    lv0 = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (x, w0, b0), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+    lv1 = R.call_dps_packed(<span class="hljs-string">&quot;relu0&quot;</span>, (lv0, ), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+    out = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (lv1, w1, b1), R.Tensor((<span class="hljs-number">1</span>, k), <span class="hljs-string">&quot;float32&quot;</span>))
+    R.output(out)
+</code></pre>
+<p>这直接呼应了上一节关于<strong>计算图</strong>的讨论。回顾一下，理想情况下计算图中的每个操作都应当是无副作用的。</p>
+<p>那么，如果我们仍然需要在程序中引入包含副作用的操作怎么办？数据流块（Dataflow Block）正是用于标记程序中<strong>计算图区域</strong>的手段。具体而言，在 Dataflow Block 内部，所有操作都必须是无副作用的；而在 Dataflow Block 外部，则允许存在带有副作用的操作。下面的程序展示了一个包含两个 Dataflow Block 的示例。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@R.function</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        w0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        b0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        w1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, <span class="hljs-string">&quot;n&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        b1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+    m, n, k = T.int64(), T.int64(), T.int64()
+
+    <span class="hljs-keyword">with</span> R.dataflow():
+        lv0 = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (x, w0, b0), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+        gv0 = R.call_dps_packed(<span class="hljs-string">&quot;relu0&quot;</span>, (lv0, ), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+        R.output(gv0)
+
+    <span class="hljs-keyword">with</span> R.dataflow():
+        out = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (gv0, w1, b1), R.Tensor((<span class="hljs-number">1</span>, k), <span class="hljs-string">&quot;float32&quot;</span>))
+        R.output(out)
+    <span class="hljs-keyword">return</span> out
+</code></pre>
+<p>本课程的大多数章节都将只处理计算图（即 Dataflow Block 内部），但理解其背后的设计动机同样非常重要。</p>
+<h3 id="本节小结">本节小结</h3>
+<p>到目前为止，我们已经完整走查了一个 Relax 程序的实例，并涵盖了其中大部分核心要素，包括：</p>
+<ul>
+<li>计算图视图（Computational Graph View）</li>
+<li><code>call_dps_packed</code> 构造</li>
+<li>数据流块（Dataflow Block）</li>
+</ul>
+<p>掌握这些要素足以帮助我们开启端到端模型的执行与编译之旅；在后续章节中遇到新概念时，我们还会继续深入展开。</p>
+<h2 id="构建并运行模型">构建并运行模型</h2>
+<p>在上一节中，我们讨论了用于表示端到端模型执行的抽象。本节介绍如何构建（编译）并运行一个 <code>IRModule</code>。让我们先回顾当前的 <code>IRModule</code>。</p>
+<pre><code class="hljs language-python">IPython.display.Code(MyModule.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>我们调用 <code>tvm.compile</code> 来编译这个模块。由于 Relax 仍在持续演进，部分 API 可能会发生变化；但我们的核心目标是熟悉端到端模型的整体 MLC 工作流（构建 Construct → 变换 Transform → 编译 Build）。</p>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MyModule, target)
+<span class="hljs-built_in">type</span>(ex)
+</code></pre>
+<p>编译函数会返回一个可执行对象（Executable）。我们可以初始化一个虚拟机执行器（Virtual Machine Executor）来运行其中的函数。此外，还需要传入第二个参数，指定端到端执行所运行的目标设备。</p>
+<pre><code class="hljs language-python">vm = relax.VirtualMachine(ex, tvm.cpu())
+</code></pre>
+<p>现在我们准备好运行模型了。首先构造包含输入数据和模型权重的 TVM NDArray（张量）。</p>
+<pre><code class="hljs language-python">data_nd = tvm.runtime.tensor(img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>))
+nd_params = {k: tvm.runtime.tensor(v) <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> mlp_params.items()}
+</code></pre>
+<p>接着，通过传入输入参数和权重即可调用 <code>main</code> 函数。</p>
+<pre><code class="hljs language-python">nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd,
+                    nd_params[<span class="hljs-string">&quot;w0&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;b0&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;w1&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;b1&quot;</span>])
+<span class="hljs-built_in">print</span>(nd_res)
+</code></pre>
+<p><code>main</code> 函数返回预测结果，我们可以调用 <code>nd_res.numpy()</code> 将其转换为 NumPy 数组，再取 <code>argmax</code> 得到预测的类别标签。</p>
+<pre><code class="hljs language-python">pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModule Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<h2 id="集成环境中的现有库">集成环境中的现有库</h2>
+<p>在上一节中，我们展示了如何构建一个同时包含元张量函数实现和高层计算图的 <code>IRModule</code>。在许多实际场景下，我们还希望将运行环境中已有的算子库函数集成到 MLC 流程中。</p>
+<p>下面的 <code>IRModule</code> 展示了如何实现这一目标。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleWithExternCall</span>:
+<span class="hljs-meta">    @R.function</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             w0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             b0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             w1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, <span class="hljs-string">&quot;n&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             b1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        <span class="hljs-comment"># block 0</span>
+        m, n, k = T.int64(), T.int64(), T.int64()
+        <span class="hljs-keyword">with</span> R.dataflow():
+            lv0 = R.call_dps_packed(<span class="hljs-string">&quot;env.linear&quot;</span>, (x, w0, b0), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+            lv1 = R.call_dps_packed(<span class="hljs-string">&quot;env.relu&quot;</span>, (lv0, ), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+            out = R.call_dps_packed(<span class="hljs-string">&quot;env.linear&quot;</span>, (lv1, w1, b1), R.Tensor((<span class="hljs-number">1</span>, k), <span class="hljs-string">&quot;float32&quot;</span>))
+            R.output(out)
+        <span class="hljs-keyword">return</span> out
+</code></pre>
+<p>注意，现在我们在 <code>call_dps_packed</code> 中直接传入了字符串名称：</p>
+<pre><code class="hljs language-python">R.call_dps_packed(<span class="hljs-string">&quot;env.linear&quot;</span>, (x, w0, b0), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+</code></pre>
+<p>这些字符串代表我们期望在模型执行期间运行环境中已注册存在的运行时函数名。</p>
+<h3 id="注册运行时函数">注册运行时函数</h3>
+<p>为了能够执行调用外部函数的代码，我们需要先在运行环境中注册对应的函数实现。下面的代码块注册了两个运行时函数实现。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.register_global_func(<span class="hljs-params"><span class="hljs-string">&quot;env.linear&quot;</span>, override=<span class="hljs-literal">True</span></span>)</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">torch_linear</span>(<span class="hljs-params">x: tvm.runtime.Tensor,
+                 w: tvm.runtime.Tensor,
+                 b: tvm.runtime.Tensor,
+                 out: tvm.runtime.Tensor</span>):
+    x_torch = torch.from_dlpack(x)
+    w_torch = torch.from_dlpack(w)
+    b_torch = torch.from_dlpack(b)
+    out_torch = torch.from_dlpack(out)
+    torch.mm(x_torch, w_torch.T, out=out_torch)
+    torch.add(out_torch, b_torch, out=out_torch)
+
+<span class="hljs-meta">@tvm.register_global_func(<span class="hljs-params"><span class="hljs-string">&quot;env.relu&quot;</span>, override=<span class="hljs-literal">True</span></span>)</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_relu</span>(<span class="hljs-params">x: tvm.runtime.Tensor,
+                out: tvm.runtime.Tensor</span>):
+    x_torch = torch.from_dlpack(x)
+    out_torch = torch.from_dlpack(out)
+    torch.maximum(x_torch, torch.Tensor([<span class="hljs-number">0.0</span>]), out=out_torch)
+</code></pre>
+<p>在上面的代码中，我们使用 <code>from_dlpack</code> 将 TVM NDArray 转换为 PyTorch 张量。注意这是一个<strong>零拷贝（Zero-Copy）</strong>转换，意味着转换后的 PyTorch 张量与 TVM NDArray 共享同一块底层物理内存。DLPack 是一种通用的张量交换标准，允许不同框架在无需数据拷贝的情况下互换 Tensor / NDArray。<code>from_dlpack</code> API 已得到多个主流框架的支持，并且是 Python Array API 标准的组成部分。如果你对此感兴趣，可以在<a href="https://dmlc.github.io/dlpack/latest/python_spec.html">这里</a>进一步阅读相关规范。</p>
+<p>在这个具体示例中，我们直接借用了 PyTorch 的算子实现。在真实的生产环境中，我们可以使用完全相同的机制将调用重定向到特定加速库（例如 cuDNN）或自定义的底层算子库实现。</p>
+<p>本例是在 Python 端完成函数注册的。在实际部署中，我们完全可以在其他语言（例如 C++）中注册运行时函数，从而彻底摆脱对 Python 运行环境的依赖。我们将在后续课程中介绍更多相关内容。</p>
+<h3 id="构建与运行">构建与运行</h3>
+<p>现在我们可以编译并运行 <code>MyModuleWithExternCall</code>，验证其与前述实现给出完全一致的预测结果。</p>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MyModuleWithExternCall, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd,
+                    nd_params[<span class="hljs-string">&quot;w0&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;b0&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;w1&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;b1&quot;</span>])
+
+pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModuleWithExternCall Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<h2 id="混合-tensorir-代码与外部库">混合 TensorIR 代码与外部库</h2>
+<p>在上一个示例中，我们构建的 <code>IRModule</code> 将所有元操作都分派给了外部库函数。而在很多情况下，将 TensorIR 代码与外部库函数混合使用会更加灵活高效。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleMixture</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">linear0</span>(<span class="hljs-params">x: T.handle,
+                w: T.handle,
+                b: T.handle,
+                z: T.handle</span>):
+        m, n, k = T.int64(), T.int64(), T.int64()
+        X = T.match_buffer(x, (<span class="hljs-number">1</span>, m), <span class="hljs-string">&quot;float32&quot;</span>)
+        W = T.match_buffer(w, (n, m), <span class="hljs-string">&quot;float32&quot;</span>)
+        B = T.match_buffer(b, (n, ), <span class="hljs-string">&quot;float32&quot;</span>)
+        Z = T.match_buffer(z, (<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>)
+        Y = T.alloc_buffer((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, n, m):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    Y[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+                Y[vi, vj] = Y[vi, vj] + X[vi, vk] * W[vj, vk]
+        <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, n):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Z&quot;</span>):
+                vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+                Z[vi, vj] = Y[vi, vj] + B[vj]
+
+<span class="hljs-meta">    @R.function</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             w0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, <span class="hljs-string">&quot;m&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             b0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;n&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             w1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, <span class="hljs-string">&quot;n&quot;</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             b1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-string">&quot;k&quot;</span>, </span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        m, n, k = T.int64(), T.int64(), T.int64()
+        <span class="hljs-keyword">with</span> R.dataflow():
+            lv0 = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (x, w0, b0), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+            lv1 = R.call_dps_packed(<span class="hljs-string">&quot;env.relu&quot;</span>, (lv0, ), R.Tensor((<span class="hljs-number">1</span>, n), <span class="hljs-string">&quot;float32&quot;</span>))
+            out = R.call_dps_packed(<span class="hljs-string">&quot;env.linear&quot;</span>, (lv1, w1, b1), R.Tensor((<span class="hljs-number">1</span>, k), <span class="hljs-string">&quot;float32&quot;</span>))
+            R.output(out)
+        <span class="hljs-keyword">return</span> out
+</code></pre>
+<p>上述代码块展示了一个混合示例：第一层 <code>linear0</code> 依然由 TensorIR 实现，而其余算子则重定向到了外部库函数。我们可以编译并运行它以验证结果。</p>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MyModuleMixture, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd,
+                    nd_params[<span class="hljs-string">&quot;w0&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;b0&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;w1&quot;</span>],
+                    nd_params[<span class="hljs-string">&quot;b1&quot;</span>])
+
+pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModuleMixture Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<h2 id="将参数绑定到-irmodule">将参数绑定到 IRModule</h2>
+<p>在迄今为止的所有示例中，我们构建的 <code>main</code> 函数都需要显式传入模型权重参数。在许多场景中，将模型参数作为常量绑定并附着到 <code>IRModule</code> 上会非常方便。下面的代码通过将函数形参名与 <code>nd_params</code> 字典中的键进行匹配，完成了参数绑定。</p>
+<pre><code class="hljs language-python">MyModuleWithParams = relax.transform.BindParams(<span class="hljs-string">&quot;main&quot;</span>, nd_params)(MyModuleMixture)
+IPython.display.Code(MyModuleWithParams.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>在打印出的脚本中，<code>meta[relay.Constant][0]</code> 对应一个隐式存储常量的字典（它不会在脚本正文中直接展开，但依然是 <code>IRModule</code> 的组成部分）。如果编译这个变换后的 <code>IRModule</code>，现在我们只需传入输入数据即可调用 <code>main</code> 函数。</p>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MyModuleWithParams, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd)
+
+pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModuleWithParams Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<h2 id="讨论">讨论</h2>
+<p>在本章中，我们讨论了描述端到端模型执行的多种方式。你可能已经发现，我们再次回到了<strong>抽象与实现（Abstraction and Implementation）</strong>这一核心主题：</p>
+<ul>
+<li>TensorIR 函数与外部库函数遵循完全一致的目标传递风格（Destination-Passing Style）。正因如此，我们在示例中才能轻而易举地将调用目标在二者之间相互替换。</li>
+<li>在 MLC 流程的不同阶段，我们可以采用不同形式的抽象来表示同一计算。</li>
+</ul>
+<p>截至目前，我们已经接触了若干对端到端 <code>IRModule</code> 进行变换的方法（例如参数绑定）。让我们再次回顾 MLC 的一贯主题：MLC 流程本质上就是在多种可能的抽象中表示计算执行，并在这些抽象之间进行等价变换。</p>
+<figure class="book-figure"><img src="../assets/images/mlc_process.png" alt="MLC 端到端编译流程" loading="lazy" /><figcaption>MLC 端到端编译流程</figcaption></figure>
+<p>端到端执行过程中存在大量可施展的变换。例如，我们可以取出 <code>MyModuleMixture</code> 中的 TensorIR 函数，利用上一讲学过的 Schedule 原语对 <code>linear0</code> 进行循环优化；在其他场景下，我们也可以把高层模型执行自动变换为外部库调用与 TensorIR 函数的混合形式。</p>
+<p>作为一道思考练习，请花点时间想一想：你还能对一个 <code>IRModule</code> 执行哪些类型的变换？我们将在后续课程中进一步展开更多变换技术。</p>
+<p>在本章中，我们是手工编写 <code>IRModule</code> 的。在真实应用中，一个神经网络模型可能包含成百上千层，手动逐行编写显然不可行。尽管如此，TVMScript 文本格式依然是我们透视底层执行机制和进行交互式开发的得力工具。在后续课程中，我们还将学习更多通过编程方式自动构建 <code>IRModule</code> 的方法。</p>
+<h2 id="总结">总结</h2>
+<ul>
+<li>计算图（Computational Graph）抽象能够将元张量函数串联起来，实现端到端模型执行。</li>
+<li>Relax 抽象的关键要素包括：
+<ul>
+<li><code>call_dps_packed</code> 构造：将目标传递风格（Destination-Passing Style）的元张量函数嵌入高层计算图中；</li>
+<li>Dataflow Block（数据流块）：界定计算图中严格无副作用的区域。</li>
+</ul>
+</li>
+<li>计算图抽象支持在同一 <code>IRModule</code> 中无缝调用外部环境库函数与 TensorIR 函数。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../tensorir-exercises/"><span class="pager-dir">← 上一章 (Ch 2.3)</span><span class="pager-title">TensorIR 专项编程习题</span></a>
+        <a class="pager-card next" href="../e2e-assignment/"><span class="pager-dir">下一章 (Ch 3.2) →</span><span class="pager-title">端到端编译实战作业</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#序言">序言</a></li><li class="toc-h2"><a href="#准备工作">准备工作</a></li><li class="toc-h3"><a href="#加载数据集">加载数据集</a></li><li class="toc-h3"><a href="#下载模型参数">下载模型参数</a></li><li class="toc-h2"><a href="#端到端模型集成">端到端模型集成</a></li><li class="toc-h2"><a href="#在-tvmscript-中构建端到端-irmodule">在 TVMScript 中构建端到端 IRModule</a></li><li class="toc-h3"><a href="#计算图视图">计算图视图</a></li><li class="toc-h3"><a href="#calldpspacked-构造">call_dps_packed 构造</a></li><li class="toc-h3"><a href="#dataflow-block数据流块">Dataflow Block（数据流块）</a></li><li class="toc-h3"><a href="#本节小结">本节小结</a></li><li class="toc-h2"><a href="#构建并运行模型">构建并运行模型</a></li><li class="toc-h2"><a href="#集成环境中的现有库">集成环境中的现有库</a></li><li class="toc-h3"><a href="#注册运行时函数">注册运行时函数</a></li><li class="toc-h3"><a href="#构建与运行">构建与运行</a></li><li class="toc-h2"><a href="#混合-tensorir-代码与外部库">混合 TensorIR 代码与外部库</a></li><li class="toc-h2"><a href="#将参数绑定到-irmodule">将参数绑定到 IRModule</a></li><li class="toc-h2"><a href="#讨论">讨论</a></li><li class="toc-h2"><a href="#总结">总结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

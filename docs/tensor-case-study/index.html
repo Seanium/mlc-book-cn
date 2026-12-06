@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 2 章（中）：TensorIR 循环变换、Schedule 与矩阵乘实战剖析 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="split / reorder / decompose_reduction / parallel / vectorize 逐阶加速实测" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/tensor-case-study/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link active" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 2.2 · 完整译文版</div>
+        <h1 class="chapter-title">第 2 章（中）：TensorIR 循环变换、Schedule 与矩阵乘实战剖析</h1>
+        <p class="chapter-subtitle">split / reorder / decompose_reduction / parallel / vectorize 逐阶加速实测</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/tensor-case-study/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本节通过一个完整的实战案例——融合了矩阵乘法与 ReLU 激活的元张量函数 <code>mm_relu</code>——系统介绍 Apache TVM 中的张量程序抽象 <strong>TensorIR</strong>，并演示如何借助增量式调度变换（Schedule）、编译运行与性能剖析，在统一表示下派生出不同硬件局部性特征的实现变体。</p>
+<h2 id="安装依赖包">安装依赖包</h2>
+<p>在本课程中，我们将使用开源机器学习编译框架 TVM 的最新开发特性。可以通过以下命令安装为 MLC 课程预打包的版本：</p>
+<pre><code class="hljs language-bash">python -m pip install --pre -U -f https://mlc.ai/wheels mlc-ai-nightly-cpu
+</code></pre>
+<h2 id="引言">引言</h2>
+<figure class="book-figure"><img src="../assets/images/tensor_func_linear_relu.png" alt="线性层与 ReLU 激活的张量函数变换" loading="lazy" /><figcaption>线性层与 ReLU 激活的张量函数变换</figcaption></figure>
+<p>在开始本节内容之前，让我们先回顾机器学习编译（MLC）过程的核心原则：绝大多数 MLC 流程都可以被视为<strong>张量函数之间的变换</strong>。我们在后续课程中主要致力于回答以下两个核心问题：</p>
+<ul>
+<li>有哪些可行的抽象方式可以用来表示张量函数？</li>
+<li>张量函数之间有哪些可行的变换方式？</li>
+</ul>
+<p>今天我们将聚焦于<strong>元张量函数（primitive tensor functions）</strong>，覆盖上述问题中的重要组成部分。</p>
+<h2 id="学习一种张量程序抽象tensorir">学习一种张量程序抽象——TensorIR</h2>
+<p>此前我们已经了解了元张量函数的概念，并讨论了张量程序抽象的整体思想。</p>
+<p>现在，我们准备学习一种具体的张量程序抽象实例——<strong>TensorIR</strong>。TensorIR 是主流机器学习编译框架之一 Apache TVM 中使用的张量程序抽象。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+</code></pre>
+<p>张量程序抽象的主要目的，是表示循环结构以及相应的硬件加速选择，例如多线程并行、专用硬件指令的使用以及内存访问模式。</p>
+<p>为了便于阐述，让我们采用以下两步张量计算序列作为引导示例。</p>
+<p>具体来说，给定两个 $128 \times 128$ 的矩阵 $A$ 和 $B$，我们执行如下两步张量计算：</p>
+<ul>
+<li>$Y_{i, j} = \sum_k A_{i, k} \times B_{k, j}$</li>
+<li>$C_{i, j} = \mathrm{relu}(Y_{i, j}) = \max(Y_{i, j}, 0)$</li>
+</ul>
+<p>上述计算对应神经网络中最常见的一类元张量函数——<strong>带 ReLU 激活的线性层</strong>。作为起点，我们可以先用 NumPy 中的数组计算来实现这两个操作：</p>
+<pre><code class="hljs language-python">dtype = <span class="hljs-string">&quot;float32&quot;</span>
+a_np = np.random.rand(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(dtype)
+b_np = np.random.rand(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(dtype)
+<span class="hljs-comment"># a @ b is equivalent to np.matmul(a, b)</span>
+c_mm_relu = np.maximum(a_np @ b_np, <span class="hljs-number">0</span>)
+</code></pre>
+<p>在底层，NumPy 会调用外部计算库（如 OpenBLAS）以及自身用底层 C 语言编写的实现来执行这些计算。</p>
+<p>从张量程序抽象的视角来看，我们希望穿透这些高层数组运算，看清它们<strong>底层（under the hood）</strong>的实现细节。具体而言，我们要追问：实现这些对应计算究竟有哪些可能的方式？</p>
+<p>为了清晰地展示底层细节，我们将使用 NumPy API 的一个受限子集来编写示例——我们称之为<strong>底层 NumPy（low-level NumPy）</strong>，它遵循以下约定：</p>
+<ul>
+<li>在必要时使用显式循环代替高层数组函数，以展示可能的循环计算形态。</li>
+<li>在可能的情况下，始终通过 <code>numpy.empty</code> 显式分配数组，并将其作为参数传递。</li>
+</ul>
+<p>需要注意的是，这并不是日常编写 NumPy 程序的典型风格，但它非常贴近底层真实发生的过程——绝大多数实际部署方案都会将内存分配与计算解耦；而具体的算子库则会采用不同形式的循环与算术运算来完成计算，当然它们通常是用更底层的语言（例如 <code>C</code>）实现的。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mm_relu</span>(<span class="hljs-params">A: np.ndarray, B: np.ndarray, C: np.ndarray</span>):
+    Y = np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                <span class="hljs-keyword">if</span> k == <span class="hljs-number">0</span>:
+                    Y[i, j] = <span class="hljs-number">0</span>
+                Y[i, j] = Y[i, j] + A[i, k] * B[k, j]
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            C[i, j] = <span class="hljs-built_in">max</span>(Y[i, j], <span class="hljs-number">0</span>)
+</code></pre>
+<p>上面的程序给出了实现 <code>mm_relu</code> 操作的一种方式。该程序包含两个阶段：首先分配一个中间存储缓冲区 $Y$，并将矩阵乘法的结果存入其中；随后在第二组 <code>for</code> 循环中计算 ReLU。你可能会立刻注意到，这绝不是实现 <code>mm_relu</code> 的唯一方式，甚至很可能也不是你脑海中第一时间想到的写法。</p>
+<p>尽管如此，它确实是 <code>mm_relu</code> 的一种合法实现。我们可以将其计算结果与最初的高层数组计算结果进行对比，以验证代码正确性。我们会在本节后半部分回过头来探讨其他可能的实现变体。</p>
+<pre><code class="hljs language-python">c_np = np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=dtype)
+lnumpy_mm_relu(a_np, b_np, c_np)
+np.testing.assert_allclose(c_mm_relu, c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<p>以上示例代码展示了如何写出 <code>mm_relu</code> 的一种<strong>底层实现</strong>。当然，由于 Python 解释器的开销，这段代码本身的运行速度会慢得多；但它已经完整包含了我们在真实世界高性能实现中会用到的全部核心要素：</p>
+<ul>
+<li>多维缓冲区（数组）。</li>
+<li>遍历数组维度的循环。</li>
+<li>在循环体内执行的计算语句。</li>
+</ul>
+<p>有了底层 NumPy 的示例作为参照，现在我们就可以正式引入 TensorIR。下面的代码块展示了 <code>mm_relu</code> 的 TensorIR 实现。这段代码使用一种名为 <strong>TVMScript</strong> 的语言编写，它是嵌入在 Python 抽象语法树（AST）中的领域特定方言。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">mm_relu</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+                B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+                C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;mm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        Y = T.alloc_buffer((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+                vi = T.axis.spatial(<span class="hljs-number">128</span>, i)
+                vj = T.axis.spatial(<span class="hljs-number">128</span>, j)
+                vk = T.axis.reduce(<span class="hljs-number">128</span>, k)
+                <span class="hljs-keyword">with</span> T.init():
+                    Y[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+                Y[vi, vj] = Y[vi, vj] + A[vi, vk] * B[vk, vj]
+        <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                vi = T.axis.spatial(<span class="hljs-number">128</span>, i)
+                vj = T.axis.spatial(<span class="hljs-number">128</span>, j)
+                C[vi, vj] = T.<span class="hljs-built_in">max</span>(Y[vi, vj], T.float32(<span class="hljs-number">0</span>))
+</code></pre>
+<p>将 NumPy 代码与 TensorIR 代码并排对照、逐一检查对应元素会非常有帮助。接下来我们将逐项详细剖析。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_func_and_numpy.png" alt="TensorIR 与低层 NumPy 实现元素一一对照" loading="lazy" /><figcaption>TensorIR 与低层 NumPy 实现元素一一对照</figcaption></figure>
+<p>我们先从 NumPy 与 TensorIR 之间存在直接对应关系的元素入手，然后再回头剖析那些 NumPy 程序中不存在的附加元素。</p>
+<h3 id="函数参数与缓冲区">函数参数与缓冲区</h3>
+<p>首先观察函数参数。TensorIR 中的函数参数与 NumPy 函数的参数集合一一对应：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># TensorIR</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">mm_relu</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+            B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+            C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+    ...
+<span class="hljs-comment"># numpy</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mm_relu</span>(<span class="hljs-params">A: np.ndarray, B: np.ndarray, C: np.ndarray</span>):
+    ...
+</code></pre>
+<p>在这里，<code>A</code>、<code>B</code> 和 <code>C</code> 均采用了名为 <code>T.Buffer</code> 的类型标注，其形状参数为 <code>(128, 128)</code>，数据类型为 <code>float32</code>。这些附加的静态信息有助于后续 MLC 流程针对特定形状与数据类型生成特化代码。</p>
+<p>类似地，TensorIR 在分配中间结果时同样使用缓冲区类型：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># TensorIR</span>
+Y = T.alloc_buffer((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+<span class="hljs-comment"># numpy</span>
+Y = np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<h3 id="for-循环迭代">For 循环迭代</h3>
+<p>循环迭代结构也存在直接对应关系。<code>T.grid</code> 是 TensorIR 提供的语法糖，用于简洁地书写多层嵌套迭代器：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># TensorIR</span>
+<span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+
+<span class="hljs-comment"># numpy</span>
+<span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+    <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+</code></pre>
+<h3 id="计算块computational-block">计算块（Computational Block）</h3>
+<p>两者最主要的差异之一体现在计算语句上：TensorIR 引入了一个额外的结构，称为 <code>T.sblock</code>（计算块）。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># TensorIR</span>
+<span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+    vi = T.axis.spatial(<span class="hljs-number">128</span>, i)
+    vj = T.axis.spatial(<span class="hljs-number">128</span>, j)
+    vk = T.axis.reduce(<span class="hljs-number">128</span>, k)
+    <span class="hljs-keyword">with</span> T.init():
+        Y[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+    Y[vi, vj] = Y[vi, vj] + A[vi, vk] * B[vk, vj]
+
+<span class="hljs-comment"># coressponding numpy code</span>
+vi, vj, vk = i, j, k
+<span class="hljs-keyword">if</span> vk == <span class="hljs-number">0</span>:
+    Y[vi, vj] = <span class="hljs-number">0</span>
+Y[vi, vj] = Y[vi, vj] + A[vi, vk] * B[vk, vj]
+</code></pre>
+<p><strong>计算块（block）</strong>是 TensorIR 中最基本的计算单元。值得注意的是，与普通 NumPy 代码相比，计算块携带了一些额外的元信息：每个块都包含一组<strong>块轴（block axes）</strong>（如 <code>vi, vj, vk</code>）以及围绕这些块轴定义的计算语句。</p>
+<pre><code class="hljs language-python">vi = T.axis.spatial(<span class="hljs-number">128</span>, i)
+vj = T.axis.spatial(<span class="hljs-number">128</span>, j)
+vk = T.axis.reduce(<span class="hljs-number">128</span>, k)
+</code></pre>
+<p>上面三行代码按如下语法声明了块轴的<strong>关键属性</strong>：</p>
+<pre><code class="hljs language-text">[block_axis] = T.axis.[axis_type]([axis_range], [mapped_value])
+</code></pre>
+<p>这三行声明包含以下三方面信息：</p>
+<ul>
+<li>它们定义了 <code>vi</code>、<code>vj</code>、<code>vk</code> 应当绑定到何处（在此例中分别绑定到外层循环变量 <code>i</code>、<code>j</code>、<code>k</code>）。</li>
+<li>它们声明了 <code>vi</code>、<code>vj</code>、<code>vk</code> 原本应覆盖的迭代范围（即 <code>T.axis.spatial(128, i)</code> 中的 <code>128</code>）。</li>
+<li>它们声明了迭代器的语义属性（<code>spatial</code> 空间轴、<code>reduce</code> 规约轴）。</li>
+</ul>
+<p>让我们逐一梳理这些属性。首先是绑定关系：<code>vi = T.axis.spatial(128, i)</code> 在语义上等价于 <code>vi = i</code>。参数 <code>[axis_range]</code> 指定了 <code>[block_axis]</code> 的预期取值范围，例如 <code>vi = T.axis.spatial(128, i)</code> 中的 <code>128</code> 表明 <code>vi</code> 应当遍历 <code>range(0, 128)</code>。</p>
+<h3 id="块轴属性">块轴属性</h3>
+<p>现在让我们进一步深入考察块轴属性。这些轴属性标记了迭代轴与所执行计算之间的依赖关系。下图总结了计算块 <code>Y</code> 的块（迭代）轴及其读写区域关系。注意，严格来说该计算块是在对 <code>Y</code> 执行（规约）更新操作；由于此处并不需要来自其他计算块的 <code>Y</code> 值，我们暂时将其标记为“写（write）”。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_ir_block_axis.png" alt="TensorIR 计算块（Block）轴属性与读写区域关系" loading="lazy" /><figcaption>TensorIR 计算块（Block）轴属性与读写区域关系</figcaption></figure>
+<p>在我们的例子中，计算块 <code>Y</code> 通过读取 <code>A[vi, vk]</code> 和 <code>B[vk, vj]</code> 的值，并对所有可能的 <code>vk</code> 求和，最终算出 <code>Y[vi, vj]</code>。具体而言，如果我们固定 <code>vi</code>、<code>vj</code> 为 <code>(0, 1)</code>，并对 <code>vk in range(0, 128)</code> 执行该块，就能独立于其他位置（即其他 <code>vi, vj</code> 取值）完整计算出 <code>Y[0, 1]</code>（进而算出对应的 <code>C[0, 1]</code>）。</p>
+<p>可以看到，对于任意固定的一组 <code>vi</code> 和 <code>vj</code>，该计算块在 <code>Y</code> 的某个空间位置（<code>Y[vi, vj]</code>）上产生一个点值，且与 <code>Y</code> 中其他位置（不同 <code>vi, vj</code> 取值）完全独立。因此，我们称 <code>vi</code>、<code>vj</code> 为<strong>空间轴（spatial axes）</strong>，因为它们直接对应计算块所写入缓冲区的空间位置索引；而参与归约累加的轴（<code>vk</code>）则被称为<strong>规约轴（reduce axes）</strong>。</p>
+<h3 id="为什么要在计算块中保存额外信息">为什么要在计算块中保存额外信息</h3>
+<p>一个至关重要的洞察是：这些附加信息（块轴范围及其属性）使计算块在迭代语义上实现了<strong>自包含（self-contained）</strong>——也就是说，计算块自身就完整刻画了它需要完成的迭代空间，而不再隐式依赖外层的循环嵌套 <code>i</code>、<code>j</code>、<code>k</code>。</p>
+<p>同时，块轴信息还提供了验证机制，帮助我们校验用于驱动该计算的外部循环是否正确。例如，下面这段代码将会触发错误，因为计算块期望一个长度为 <code>128</code> 的迭代器，但我们却将其绑定到了长度仅为 <code>127</code> 的 <code>for</code> 循环上：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># wrong program due to loop and block iteration mismatch</span>
+<span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">127</span>):
+    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+        vi = T.axis.spatial(<span class="hljs-number">128</span>, i)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        error here due to iterator size mismatch
+        ...
+</code></pre>
+<p>这些额外信息同样对后续的机器学习编译分析至关重要。例如，我们始终可以安全地在<strong>空间轴</strong>上执行并行化，而在<strong>规约轴</strong>上进行并行化则需要采用专门的策略（如局部累加与归约合并）。</p>
+<h3 id="块轴绑定的语法糖">块轴绑定的语法糖</h3>
+<p>当每个块轴都直接一对一映射到某个外层循环迭代器时，我们可以使用 <code>T.axis.remap</code> 在一行内简洁地完成块轴声明：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># SSR means the properties of each axes are &quot;spatial&quot;, &quot;spatial&quot;, &quot;reduce&quot;</span>
+vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+</code></pre>
+<p>上述语句等价于：</p>
+<pre><code class="hljs language-python">vi = T.axis.spatial(range_of_i, i)
+vj = T.axis.spatial(range_of_j, j)
+vk = T.axis.reduce(range_of_k, k)
+</code></pre>
+<p>因此，我们也可以将整个程序改写如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleWithAxisRemapSugar</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">mm_relu</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+                B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+                C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;mm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        Y = T.alloc_buffer((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    Y[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+                Y[vi, vj] = Y[vi, vj] + A[vi, vk] * B[vk, vj]
+        <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+                C[vi, vj] = T.<span class="hljs-built_in">max</span>(Y[vi, vj], T.float32(<span class="hljs-number">0</span>))
+</code></pre>
+<h3 id="函数属性与装饰器">函数属性与装饰器</h3>
+<p>至此，我们已经覆盖了 TensorIR 中的大部分要素。接下来，我们来了解脚本中其余的组成部分。</p>
+<p>函数属性语句包含了关于该函数的额外元信息：</p>
+<pre><code class="hljs language-python">T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;mm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+</code></pre>
+<p>其中，<code>global_symbol</code> 对应导出函数的全局符号名称，而 <code>tirx.noalias</code>（旧版本中写作 <code>tir.noalias</code>）表示该函数的所有缓冲区内存区域互不重叠（无指针别名）。现阶段你可以先放心跳过这些属性，它们不会影响对高层核心概念的理解。</p>
+<p>两个装饰器 <code>@tvm.script.ir_module</code> 和 <code>@T.prim_func</code> 用于指明对应代码块的 IR 类型。</p>
+<p><code>@tvm.script.ir_module</code> 表明 <code>MyModule</code> 是一个 <code>IRModule</code> 对象。在机器学习编译中，<code>IRModule</code> 是用于容纳一组张量函数的容器对象。</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">type</span>(MyModule)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-built_in">type</span>(MyModule[<span class="hljs-string">&quot;mm_relu&quot;</span>])
+</code></pre>
+<p>到目前为止，我们看到的 <code>IRModule</code> 都只包含单个张量函数。实际上，MLC 流程中的 <code>IRModule</code> 可以同时容纳多个张量函数。以下代码块展示了一个包含两个函数（<code>mm</code> 与 <code>relu</code>）的 <code>IRModule</code> 示例：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleWithTwoFunctions</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">mm</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+           B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+           Y: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;mm&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    Y[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+                Y[vi, vj] = Y[vi, vj] + A[vi, vk] * B[vk, vj]
+
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">relu</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;B&quot;</span>):
+                vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+                B[vi, vj] = T.<span class="hljs-built_in">max</span>(A[vi, vj], T.float32(<span class="hljs-number">0</span>))
+</code></pre>
+<h3 id="本节小结">本节小结</h3>
+<p>目前我们已经完整走读了一个 TensorIR 程序实例，并涵盖了其中最核心的要素，包括：</p>
+<ul>
+<li>函数参数与中间临时存储的缓冲区声明。</li>
+<li><code>for</code> 循环迭代结构。</li>
+<li>计算块（Block）以及块轴属性。</li>
+</ul>
+<p>本节通过一个具体实例介绍了 MLC 中最常见的 TensorIR 语法构成。TensorIR 实际包含的元素远不止本节所述，但这些核心内容已经足以帮我们开启 MLC 之旅；其余新元素我们将在后续章节遇到时逐一展开。</p>
+<h2 id="程序变换transformation">程序变换（Transformation）</h2>
+<p>上一节我们学习了 TensorIR 及其核心要素。现在，让我们进入所有 MLC 流程的真正核心——<strong>元张量函数的程序变换</strong>。</p>
+<p>在上一节中，我们给出了使用底层 NumPy 编写 <code>mm_relu</code> 的一个示例。但在实践中，同一功能存在多种不同的实现方式，而每种实现都可能带来截然不同的运行性能。</p>
+<p>我们将在后续章节深入探讨性能差异背后的机理，以及如何系统性地利用这些变体。在本节中，我们先聚焦于如何通过程序变换自动派生出不同的实现变体。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mm_relu_v2</span>(<span class="hljs-params">A: np.ndarray, B: np.ndarray, C: np.ndarray</span>):
+    Y = np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">for</span> j0 <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">32</span>):
+            <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                <span class="hljs-keyword">for</span> j1 <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+                    j = j0 * <span class="hljs-number">4</span> + j1
+                    <span class="hljs-keyword">if</span> k == <span class="hljs-number">0</span>:
+                        Y[i, j] = <span class="hljs-number">0</span>
+                    Y[i, j] = Y[i, j] + A[i, k] * B[k, j]
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            C[i, j] = <span class="hljs-built_in">max</span>(Y[i, j], <span class="hljs-number">0</span>)
+
+c_np = np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=dtype)
+lnumpy_mm_relu_v2(a_np, b_np, c_np)
+np.testing.assert_allclose(c_mm_relu, c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<p>上述代码块展示了 <code>mm_relu</code> 的另一个略有差异的实现变体。对比原始程序可以看出两点变化：</p>
+<ul>
+<li>我们将原来的 <code>j</code> 循环拆分为两个循环：<code>j0</code> 和 <code>j1</code>。</li>
+<li>循环的迭代顺序发生了轻微调整。</li>
+</ul>
+<p>如果使用传统方式要得到 <code>lnumpy_mm_relu_v2</code>，我们不得不从头重写一个新函数（或者手动复制粘贴再逐行修改）。而 TensorIR 引入了一个名为 <strong>Schedule</strong> 的辅助工具，使我们能够以编程方式系统地完成这类变换。</p>
+<p>为了唤醒记忆，我们先再次查看当前 <code>MyModule</code> 的完整脚本内容：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> IPython
+IPython.display.Code(MyModule.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>现在我们可以开始动手进行代码变换。首先，以 <code>MyModuleWithAxisRemapSugar</code> 作为输入创建一个 <code>Schedule</code> 辅助类实例：</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModuleWithAxisRemapSugar)
+</code></pre>
+<p>接着，我们执行以下操作获取指向计算块 <code>Y</code> 及其对应循环的句柄引用：</p>
+<pre><code class="hljs language-python">block_Y = sch.get_sblock(<span class="hljs-string">&quot;Y&quot;</span>, func_name=<span class="hljs-string">&quot;mm_relu&quot;</span>)
+i, j, k = sch.get_loops(block_Y)
+</code></pre>
+<p>现在可以进行第一步变换：将循环 <code>j</code> 拆分为两个循环，使内层循环的长度为 <code>4</code>。请注意，Schedule 变换是过程式的（in-place 修改内部状态）；如果你不小心把下面这个单元格执行了两次，将会收到变量 <code>j</code> 已不存在的报错。如果遇到这种情况，只需从创建 <code>sch</code> 的步骤重新运行即可。</p>
+<pre><code class="hljs language-python">j0, j1 = sch.split(j, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">4</span>])
+</code></pre>
+<p>我们可以查看存储在 <code>sch.mod</code> 中的变换结果：</p>
+<pre><code class="hljs language-python">IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>经过第一步变换后，我们新生成了两个循环 <code>j_0</code> 和 <code>j_1</code>，对应的迭代范围分别是 <code>32</code> 和 <code>4</code>。下一步则是重新排列这些循环的嵌套顺序：</p>
+<pre><code class="hljs language-python">sch.reorder(j0, k, j1)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>可以看到，经过重排后的代码结构已经与 <code>lnumpy_mm_relu_v2</code> 非常接近。</p>
+<h3 id="派生另一个变体">派生另一个变体</h3>
+<p>接下来，我们再继续执行两步变换，从而得到又一个新的实现变体。首先，使用名为 <code>reverse_compute_at</code> 的调度原语，将计算块 <code>C</code> 移动到 <code>Y</code> 的某个内层循环之中：</p>
+<pre><code class="hljs language-python">block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, <span class="hljs-string">&quot;mm_relu&quot;</span>)
+sch.reverse_compute_at(block_C, j0)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>到目前为止，我们一直将规约的<strong>初始化步骤</strong>和<strong>累加更新步骤</strong>合并放在同一个计算块内部。这种合并形态为循环变换带来了极大便利（因为初始化与累加更新的外层循环 <code>i</code>、<code>j</code> 通常需要保持严格同步）。</p>
+<p>在完成循环变换之后，我们可以将 <code>Y</code> 元素的初始化操作与规约累加更新分离开来。这可以通过 <code>decompose_reduction</code> 原语完成。（注：在后续编译流程中 TVM 也会隐式自动执行这一步骤；此处显式调用主要是为了直观观察分离后的最终效果。）</p>
+<pre><code class="hljs language-python">sch.decompose_reduction(block_Y, k)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>最终变换得到的代码等价于以下底层 NumPy 实现：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mm_relu_v3</span>(<span class="hljs-params">A: np.ndarray, B: np.ndarray, C: np.ndarray</span>):
+    Y = np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+        <span class="hljs-keyword">for</span> j0 <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">32</span>):
+            <span class="hljs-comment"># Y_init</span>
+            <span class="hljs-keyword">for</span> j1 <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+                j = j0 * <span class="hljs-number">4</span> + j1
+                Y[i, j] = <span class="hljs-number">0</span>
+            <span class="hljs-comment"># Y_update</span>
+            <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                <span class="hljs-keyword">for</span> j1 <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+                    j = j0 * <span class="hljs-number">4</span> + j1
+                    Y[i, j] = Y[i, j] + A[i, k] * B[k, j]
+            <span class="hljs-comment"># C</span>
+            <span class="hljs-keyword">for</span> j1 <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+                j = j0 * <span class="hljs-number">4</span> + j1
+                C[i, j] = <span class="hljs-built_in">max</span>(Y[i, j], <span class="hljs-number">0</span>)
+
+c_np = np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=dtype)
+lnumpy_mm_relu_v3(a_np, b_np, c_np)
+np.testing.assert_allclose(c_mm_relu, c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<h3 id="本节总结与讨论">本节总结与讨论</h3>
+<p>本节最核心的收获，是熟悉<strong>增量式代码变换（incremental code transformations）</strong>的编程范式。在我们的示例中，我们借助 <code>tvm.s_tir.Schedule</code>（即 TIR Schedule）这一辅助对象来逐步演化代码。</p>
+<p>更重要的是，我们彻底免去了手动反复重写同一程序的不同变体（如 <code>lnumpy_mm_relu</code>、<code>lnumpy_mm_relu_v2</code> 和 <code>lnumpy_mm_relu_v3</code>）的繁琐工作。而计算块中保存的附加信息（块轴属性与范围），正是底层能够安全自动完成这些等价变换的根本原因。</p>
+<h2 id="构建与运行">构建与运行</h2>
+<p>到目前为止，我们只是在脚本层面观察了变换后的程序。接下来，我们将实际编译并运行 <code>IRModule</code> 中的张量函数。</p>
+<p>首先，我们调用编译函数将 <code>IRModule</code> 转换为 <code>runtime.Module</code>（它代表一组可执行函数的集合）。其中，<code>target</code> 参数用于指定部署环境的详细信息。在这个例子中，我们指定 <code>llvm</code>，以便将程序编译到本地原生 CPU 平台。</p>
+<p>当目标部署平台发生变化（例如 Android 手机）或需要启用特定指令集（例如 Intel Skylake 的 AVX-512）时，我们只需相应调整 <code>target</code> 参数即可。随着后续章节逐步部署到不同硬件环境，我们将进一步讨论各类 <code>target</code> 配置。</p>
+<pre><code class="hljs language-python">rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyModule, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+</code></pre>
+<p>接下来，我们创建三个 TVM 张量（NDArray）对象，用于存放输入数据与输出结果：</p>
+<pre><code class="hljs language-python">a_nd = tvm.runtime.tensor(a_np)
+b_nd = tvm.runtime.tensor(b_np)
+c_nd = tvm.runtime.tensor(np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+<span class="hljs-built_in">type</span>(c_nd)
+</code></pre>
+<p>最后，我们从 <code>rt_lib</code> 中取出可执行函数，传入这三个数组参数运行它，并通过数值校验确认结果正确无误：</p>
+<pre><code class="hljs language-python">func_mm_relu = rt_lib[<span class="hljs-string">&quot;mm_relu&quot;</span>]
+func_mm_relu(a_nd, b_nd, c_nd)
+
+np.testing.assert_allclose(c_mm_relu, c_nd.numpy(), rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<p>我们已经成功编译并运行了原始的 <code>MyModule</code>。现在，同样对变换后的程序进行编译、执行与验证：</p>
+<pre><code class="hljs language-python">rt_lib_after = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+rt_lib_after[<span class="hljs-string">&quot;mm_relu&quot;</span>](a_nd, b_nd, c_nd)
+np.testing.assert_allclose(c_mm_relu, c_nd.numpy(), rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<p>最后，让我们对比两者的运行耗时差异。<code>time_evaluator</code> 是 TVM 提供的基准测试辅助工具，可用于精确评测不同生成函数的执行性能：</p>
+<pre><code class="hljs language-python">f_timer_before = rt_lib.mod.time_evaluator(<span class="hljs-string">&quot;mm_relu&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Time cost of MyModule %g sec&quot;</span> % f_timer_before(a_nd, b_nd, c_nd).mean)
+f_timer_after = rt_lib_after.mod.time_evaluator(<span class="hljs-string">&quot;mm_relu&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Time cost of transformed sch.mod %g sec&quot;</span> % f_timer_after(a_nd, b_nd, c_nd).mean)
+</code></pre>
+<p>两版代码之间的运行耗时差异十分显著。让我们快速剖析一下导致性能差异的潜在因素。首先，再次回顾这两版代码的具体实现：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> IPython
+IPython.display.Code(MyModule.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/cpu_arch.png" alt="现代计算机体系结构中的多级存储层次" loading="lazy" /><figcaption>现代计算机体系结构中的多级存储层次</figcaption></figure>
+<p>要理解为何不同的循环变体会带来显著的性能差异，我们需要回顾计算机体系结构中的一个基本事实：访问矩阵 <code>A</code> 和 <code>B</code> 中不同位置的内存，其速度并不是均匀一致的。现代 CPU 配备了多级缓存（Cache），数据必须先被加载到缓存中，CPU 才能高效访问。</p>
+<p>尤为关键的是，访问已经驻留在缓存中的数据要快得多。CPU 采用的一项核心策略是按邻近区域批量抓取数据：当我们读取内存中的某个元素时，硬件会自动把它附近连续的一段数据（正式术语称为<strong>缓存行，cache-line</strong>）一并预取到缓存中。这样一来，当我们紧接着读取下一个相邻元素时，它早已位于缓存之中。因此，具有<strong>连续内存访问模式</strong>的代码通常会显著快于在内存不同区域随机跳跃访问的代码。</p>
+<figure class="book-figure"><img src="../assets/images/tensor_func_loop_order.png" alt="张量函数循环重排后的局部性访存轨迹可视化" loading="lazy" /><figcaption>张量函数循环重排后的局部性访存轨迹可视化</figcaption></figure>
+<p>现在让我们结合上面的迭代可视化图，具体分析循环内部究竟发生了什么。在这项分析中，我们重点聚焦于最内层的两层循环：<code>k</code> 和 <code>j1</code>。图中的高亮区域标出了在某一个固定的 <code>k</code> 下，当我们遍历 <code>j1</code> 时，循环在 <code>Y</code>、<code>A</code> 和 <code>B</code> 三个矩阵中所触及的对应元素范围。</p>
+<p>可以清晰地看到，<code>j1</code> 维度的迭代对矩阵 <code>B</code> 产生了<strong>连续内存访问</strong>——具体来说，<code>j1=0</code> 和 <code>j1=1</code> 所读取的元素在内存中彼此紧邻，从而大幅改善了缓存命中行为。此外，我们还将 <code>C</code> 的计算移动到了紧邻 <code>Y</code> 产出的位置，进一步提升了中间结果的缓存局部性。</p>
+<p>当前的示例主要旨在展示：同一算子的不同代码变体能够带来实实在在的性能变化。进一步施加更多变换步骤还能把性能推向更高水平，这将在后续章节中深入展开。本练习的首要目标是让我们掌握程序变换工具，并切身体验程序变换所能释放的优化潜力。</p>
+<h3 id="练习">练习</h3>
+<p>作为动手练习，请尝试不同的 <code>jfactor</code>（即 <code>j_factor</code>）取值，观察它们如何影响生成代码的运行性能：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">transform</span>(<span class="hljs-params">mod, jfactor</span>):
+    sch = tvm.s_tir.Schedule(mod)
+    block_Y = sch.get_sblock(<span class="hljs-string">&quot;Y&quot;</span>, func_name=<span class="hljs-string">&quot;mm_relu&quot;</span>)
+    i, j, k = sch.get_loops(block_Y)
+    j0, j1 = sch.split(j, factors=[<span class="hljs-literal">None</span>, jfactor])
+    sch.reorder(j0, k, j1)
+    block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, <span class="hljs-string">&quot;mm_relu&quot;</span>)
+    sch.reverse_compute_at(block_C, j0)
+    <span class="hljs-keyword">return</span> sch.mod
+
+mod_transformed = transform(MyModule, jfactor=<span class="hljs-number">8</span>)
+
+rt_lib_transformed = tvm.<span class="hljs-built_in">compile</span>(mod_transformed, <span class="hljs-string">&quot;llvm&quot;</span>)
+f_timer_transformed = rt_lib_transformed.mod.time_evaluator(<span class="hljs-string">&quot;mm_relu&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Time cost of transformed mod_transformed %g sec&quot;</span> % f_timer_transformed(a_nd, b_nd, c_nd).mean)
+<span class="hljs-comment"># display the code below</span>
+IPython.display.Code(mod_transformed.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<h2 id="创建与交互-tensorir-的多种方式">创建与交互 TensorIR 的多种方式</h2>
+<p>在前面几节中，我们学习了 TensorIR 抽象以及对它执行程序变换的方法。TensorIR 引入了名为计算块（block）的附加结构，使我们能够高效分析并变换循环代码。一个自然而然的问题是：在实践中，创建和交互 TensorIR 函数的常见方式有哪些？</p>
+<h3 id="通过-tvmscript-直接编写-tensorir">通过 TVMScript 直接编写 TensorIR</h3>
+<p>获取 TensorIR 函数的第一种方式，就是直接使用 TVMScript 编写函数，这也是我们在前面章节中所采用的方法。TVMScript 还允许在必要时省略部分冗余信息，例如 <code>T.axis.remap</code> 让我们可以省略显式的迭代器长度标注。</p>
+<p>此外，TVMScript 也是在变换中途检视张量函数状态的得力工具。在某些调试场景下，我们可以将中间阶段的脚本打印出来，手动修改其中几行代码，再将其重新送回 MLC 流程中快速验证某种手工变换思路的效果，待验证有效后再固化为程序化的 MLC 变换流程。</p>
+<h3 id="使用张量表达式tensor-expression生成-tensorir-代码">使用张量表达式（Tensor Expression）生成 TensorIR 代码</h3>
+<p>在很多场景中，我们的开发起点是更高层的抽象，而非直接面向循环层面。因此，另一种获取 TensorIR 的常见方式是通过程序自动生成相应代码。</p>
+<p><strong>张量表达式（Tensor Expression，简称 TE）</strong>是一种领域特定语言，它通过类似数学表达式的 API 来描述一系列张量计算：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> te
+A = te.placeholder((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;float32&quot;</span>, name=<span class="hljs-string">&quot;A&quot;</span>)
+B = te.placeholder((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;float32&quot;</span>, name=<span class="hljs-string">&quot;B&quot;</span>)
+k = te.reduce_axis((<span class="hljs-number">0</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;k&quot;</span>)
+Y = te.compute((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), <span class="hljs-keyword">lambda</span> i, j: te.<span class="hljs-built_in">sum</span>(A[i, k] * B[k, j], axis=k), name=<span class="hljs-string">&quot;Y&quot;</span>)
+C = te.compute((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), <span class="hljs-keyword">lambda</span> i, j: te.<span class="hljs-built_in">max</span>(Y[i, j], <span class="hljs-number">0</span>), name=<span class="hljs-string">&quot;C&quot;</span>)
+</code></pre>
+<p>这里 <code>te.compute</code> 的函数签名为 <code>te.compute(output_shape, fcompute)</code>，其中 <code>fcompute</code> 描述了对于给定的输出坐标索引，应当如何计算每个元素 <code>Y[i, j]</code> 的值：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">lambda</span> i, j: te.<span class="hljs-built_in">sum</span>(A[i, k] * B[k, j], axis=k)
+</code></pre>
+<p>上述 lambda 表达式刻画的正是 $Y_{ij} = \sum_k A_{ik} B_{kj}$ 这一数学定义。描述完计算逻辑之后，我们可以传入关心的参数列表来生成对应的 TensorIR 函数。在本例中，我们需要构造一个包含两个输入参数（<code>A</code>、<code>B</code>）和一个输出参数（<code>C</code>）的函数：</p>
+<pre><code class="hljs language-python">te_func = te.create_prim_func([A, B, C]).with_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;mm_relu&quot;</span>})
+MyModuleFromTE = tvm.IRModule({<span class="hljs-string">&quot;mm_relu&quot;</span>: te_func})
+IPython.display.Code(MyModuleFromTE.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>张量表达式 API 提供了一套便捷的工具，能够根据高层数学描述自动生成规范的 TensorIR 函数。</p>
+<h2 id="作为变换产物的-tensorir-函数">作为变换产物的 TensorIR 函数</h2>
+<p>在实践中，我们还会把 TensorIR 函数作为<strong>程序变换的产物</strong>来获得。例如，我们可以从两个独立的元张量函数（<code>mm</code> 和 <code>relu</code>）出发，施加程序化的算子融合变换，将它们“融合（fuse）”为单个元张量函数 <code>mm_relu</code>。我们将在后续章节详细介绍这一过程。</p>
+<h2 id="讨论">讨论</h2>
+<p>在本节末尾，让我们回顾一下目前学到的全部内容。我们已经看到，典型的 MLC 流程遵循一系列有序的程序变换。将基于 TensorIR 变换的流程与基于底层 NumPy 手写参考实现的开发流程做一番对比，颇具启发意义。</p>
+<figure class="book-figure"><img src="../assets/images/standard_process.png" alt="标准软件开发与手动重写变体的流程" loading="lazy" /><figcaption>标准软件开发与手动重写变体的流程</figcaption></figure>
+<p>上图展示了传统的标准开发流程：我们必须不断重复“手动编写不同程序变体 →（对于编译型语言）编译构建 → 在目标平台上运行评测”的循环。</p>
+<p>而 MLC 流程的核心差异（如下图所示）在于引入了 <strong><code>IRModule</code>（程序）之间的程序化变换</strong>。因此，我们不仅可以通过直接开发（无论是手写代码还是自动生成代码）构造出初始程序，更能够通过对张量程序施加变换来系统地派生出丰富多样的实现变体。</p>
+<p>程序变换是一项极其强大的工具，它显著降低了开发维护成本，并为整个优化流程引入了更高的自动化能力。本节从 TensorIR 的视角剖析了元张量函数这一抽象层级，未来我们还将从更多维度展开探讨。</p>
+<figure class="book-figure"><img src="../assets/images/mlc_process.png" alt="基于程序变换的机器学习编译（MLC）流程" loading="lazy" /><figcaption>基于程序变换的机器学习编译（MLC）流程</figcaption></figure>
+<p>值得注意的是，<strong>直接代码开发</strong>与<strong>程序变换</strong>在工程实践中同等重要：我们依然可以充分发挥领域专家知识，手工设计与优化部分关键程序模块，再将其与基于变换的自动化方法有机结合。我们将在后续章节详细讨论如何融合这两种实践方式。</p>
+<h2 id="总结">总结</h2>
+<ul>
+<li><strong>TensorIR 抽象</strong>
+<ul>
+<li>包含循环、多维缓冲区等通用底层程序元素。</li>
+<li>引入了新的核心结构——<strong>计算块（Block）</strong>，用于自包含地封装循环计算的语义需求。</li>
+<li>可借助 TVMScript 在 Python AST 中直接构建与检视。</li>
+</ul>
+</li>
+<li>我们可以利用程序变换（<code>Schedule</code>）从同一原始定义派生出多种 TensorIR 实现变体。</li>
+<li>通用的机器学习编译（MLC）工作流：<strong>开发（Develop）→ 变换（Transform）→ 构建部署（Build）</strong>。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../tensor-program/"><span class="pager-dir">← 上一章 (Ch 2.1)</span><span class="pager-title">张量程序抽象（TensorIR）</span></a>
+        <a class="pager-card next" href="../tensorir-exercises/"><span class="pager-dir">下一章 (Ch 2.3) →</span><span class="pager-title">TensorIR 专项编程习题</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#安装依赖包">安装依赖包</a></li><li class="toc-h2"><a href="#引言">引言</a></li><li class="toc-h2"><a href="#学习一种张量程序抽象tensorir">学习一种张量程序抽象——TensorIR</a></li><li class="toc-h3"><a href="#函数参数与缓冲区">函数参数与缓冲区</a></li><li class="toc-h3"><a href="#for-循环迭代">For 循环迭代</a></li><li class="toc-h3"><a href="#计算块computational-block">计算块（Computational Block）</a></li><li class="toc-h3"><a href="#块轴属性">块轴属性</a></li><li class="toc-h3"><a href="#为什么要在计算块中保存额外信息">为什么要在计算块中保存额外信息</a></li><li class="toc-h3"><a href="#块轴绑定的语法糖">块轴绑定的语法糖</a></li><li class="toc-h3"><a href="#函数属性与装饰器">函数属性与装饰器</a></li><li class="toc-h3"><a href="#本节小结">本节小结</a></li><li class="toc-h2"><a href="#程序变换transformation">程序变换（Transformation）</a></li><li class="toc-h3"><a href="#派生另一个变体">派生另一个变体</a></li><li class="toc-h3"><a href="#本节总结与讨论">本节总结与讨论</a></li><li class="toc-h2"><a href="#构建与运行">构建与运行</a></li><li class="toc-h3"><a href="#练习">练习</a></li><li class="toc-h2"><a href="#创建与交互-tensorir-的多种方式">创建与交互 TensorIR 的多种方式</a></li><li class="toc-h3"><a href="#通过-tvmscript-直接编写-tensorir">通过 TVMScript 直接编写 TensorIR</a></li><li class="toc-h3"><a href="#使用张量表达式tensor-expression生成-tensorir-代码">使用张量表达式（Tensor Expression）生成 TensorIR 代码</a></li><li class="toc-h2"><a href="#作为变换产物的-tensorir-函数">作为变换产物的 TensorIR 函数</a></li><li class="toc-h2"><a href="#讨论">讨论</a></li><li class="toc-h2"><a href="#总结">总结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

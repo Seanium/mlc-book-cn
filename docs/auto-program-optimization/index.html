@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 4 章：自动程序优化——随机调度变换与 MetaSchedule 搜索 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="样本空间构建、Trace 演化、XGBoost 代价模型与端到端自动调优" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/auto-program-optimization/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link active" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 4 · 完整译文版</div>
+        <h1 class="chapter-title">第 4 章：自动程序优化——随机调度变换与 MetaSchedule 搜索</h1>
+        <p class="chapter-subtitle">样本空间构建、Trace 演化、XGBoost 代价模型与端到端自动调优</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/auto-program-optimization/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本章介绍机器学习编译中的<strong>自动程序优化（Automatic Program Optimization）</strong>：从回顾手动变换元张量函数与调度轨迹（Trace）出发，逐步引入随机调度变换（Stochastic Schedule Transformation）、基于搜索空间的自动调优（<code>MetaSchedule</code> 与默认 AutoScheduling），并最终将自动调优得到的算子无缝回填至端到端模型执行流程。</p>
+<h2 id="序言">序言</h2>
+<p>在过去的几章中，我们学习了如何构建元张量函数（primitive tensor function），并将它们连接起来形成端到端的模型执行。到目前为止，我们主要使用了三种核心抽象：</p>
+<ul>
+<li>驱动高层执行的计算图（computational graph）视图。</li>
+<li>元张量函数的抽象。</li>
+<li>通过环境函数注册（environment function registration）实现的库函数调用。</li>
+</ul>
+<p>所有这些元素都封装在一个 <code>IRModule</code> 中。大多数 MLC 流程都可以被视为张量函数之间的变换。</p>
+<p>同一个程序存在许多不同的变换方式。本章将讨论如何自动化其中的部分流程。</p>
+<h2 id="准备工作">准备工作</h2>
+<p>首先，我们导入必要的依赖项并创建辅助函数。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T, relax <span class="hljs-keyword">as</span> R
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> relax
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> IPython
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">code2html</span>(<span class="hljs-params">code</span>):
+    <span class="hljs-string">&quot;&quot;&quot;Helper function to use pygments to turn the code string into highlighted html.&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">import</span> pygments
+    <span class="hljs-keyword">from</span> pygments.lexers <span class="hljs-keyword">import</span> Python3Lexer
+    <span class="hljs-keyword">from</span> pygments.formatters <span class="hljs-keyword">import</span> HtmlFormatter
+    formatter = HtmlFormatter()
+    html = pygments.highlight(code, Python3Lexer(), formatter)
+    <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;&lt;style&gt;%s&lt;/style&gt;%s\n&quot;</span> % (formatter.get_style_defs(<span class="hljs-string">&quot;.highlight&quot;</span>), html)
+</code></pre>
+<h2 id="回顾变换一个元张量函数">回顾：变换一个元张量函数</h2>
+<p>让我们先回顾前面章节所做的工作——变换单个元张量函数。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">
+        A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+        C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+    </span>):
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;main&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    C[vi, vj] = <span class="hljs-number">0.0</span>
+                C[vi, vj] = C[vi, vj] + A[vi, vk] * B[vk, vj]
+</code></pre>
+<p>首先，我们定义一组用于评估的输入与输出。</p>
+<pre><code class="hljs language-python">dtype = <span class="hljs-string">&quot;float32&quot;</span>
+a_np = np.random.rand(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(dtype)
+b_np = np.random.rand(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(dtype)
+c_mm = a_np @ b_np
+</code></pre>
+<p>我们可以按如下方式编译并运行 <code>MyModule</code>。</p>
+<pre><code class="hljs language-python">a_nd = tvm.runtime.tensor(a_np)
+b_nd = tvm.runtime.tensor(b_np)
+c_nd = tvm.runtime.tensor(np.empty((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+
+lib = tvm.<span class="hljs-built_in">compile</span>(MyModule, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+f_timer_before = lib.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Time cost of MyModule: %.3f ms&quot;</span> % (f_timer_before(a_nd, b_nd, c_nd).mean * <span class="hljs-number">1000</span>))
+</code></pre>
+<p>接下来，我们通过重新组织循环访问模式，对 <code>MyModule</code> 做一些变换。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">schedule_mm</span>(<span class="hljs-params">sch: tvm.s_tir.Schedule, jfactor=<span class="hljs-number">4</span></span>):
+    block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, <span class="hljs-string">&quot;main&quot;</span>)
+    i, j, k = sch.get_loops(block=block_C)
+    j_0, j_1 = sch.split(loop=j, factors=[<span class="hljs-literal">None</span>, jfactor])
+    sch.reorder(i, j_0, k, j_1)
+    sch.decompose_reduction(block_C, k)
+    <span class="hljs-keyword">return</span> sch
+</code></pre>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModule)
+sch = schedule_mm(sch)
+IPython.display.HTML(code2html(sch.mod.script()))
+</code></pre>
+<p>然后我们可以编译并运行重新组织后的程序。</p>
+<pre><code class="hljs language-python">lib = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+f_timer_after = lib.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Time cost of MyModule=&gt;schedule_mm: %.3f ms&quot;</span> % (f_timer_after(a_nd, b_nd, c_nd).mean * <span class="hljs-number">1000</span>))
+</code></pre>
+<h3 id="变换轨迹transformation-trace">变换轨迹（Transformation Trace）</h3>
+<p>除了 <code>sch.mod</code> 字段之外，<code>tir.Schedule</code> 还提供了另一个字段 <code>trace</code>，用于展示得到变换后模块所经历的所有步骤。我们可以使用以下代码将其打印出来。</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(sch.trace)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">schedule_mm</span>(<span class="hljs-params">sch: tvm.s_tir.Schedule, jfactor=<span class="hljs-number">4</span></span>):
+    block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, <span class="hljs-string">&quot;main&quot;</span>)
+    i, j, k = sch.get_loops(block=block_C)
+    j_0, j_1 = sch.split(loop=j, factors=[<span class="hljs-literal">None</span>, jfactor])
+    sch.reorder(i, j_0, k, j_1)
+    sch.decompose_reduction(block_C, k)
+    <span class="hljs-keyword">return</span> sch
+</code></pre>
+<p>上述轨迹与我们在 <code>schedule_mm</code> 中指定的变换完全一致。需要注意的一点是，轨迹（加上原始程序）为我们提供了一种完整重新推导出最终输出程序的方式。请记住这一点；我们将在本章中持续使用轨迹作为检查变换的另一种手段。</p>
+<h2 id="随机调度变换stochastic-schedule-transformation">随机调度变换（Stochastic Schedule Transformation）</h2>
+<p>到目前为止，我们都在手动指定对原始 TensorIR 程序所做的每一个变换细节。其中许多选择都是基于我们对底层环境（例如缓存与硬件单元）的理解。</p>
+<p>然而，在实践中，我们未必能够准确决定每一个细节。与其强行敲定全部细节，我们更希望指定<strong>有哪些可能的程序变换方式，同时留空部分细节</strong>。</p>
+<p>实现这一目标的一种自然方法，是在变换中加入一些随机性（stochastic）元素。以下代码展示了这一做法。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">stochastic_schedule_mm</span>(<span class="hljs-params">sch: tvm.s_tir.Schedule</span>):
+    block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, <span class="hljs-string">&quot;main&quot;</span>)
+    i, j, k = sch.get_loops(block=block_C)
+    j_factors = sch.sample_perfect_tile(loop=j, n=<span class="hljs-number">2</span>)
+    j_0, j_1 = sch.split(loop=j, factors=j_factors)
+    sch.reorder(i, j_0, k, j_1)
+    sch.decompose_reduction(block_C, k)
+    <span class="hljs-keyword">return</span> sch
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/auto_prog_optim_stoch_sch_transformation.png" alt="`stochastic_schedule_mm` 与 `schedule_mm` 对比" loading="lazy" /><figcaption><code>stochastic_schedule_mm</code> 与 <code>schedule_mm</code> 对比</figcaption></figure>
+<p>让我们将 <code>stochastic_schedule_mm</code> 与 <code>schedule_mm</code> 并排比较。可以发现，唯一的区别在于如何指定 <code>j_factors</code>。在 <code>schedule_mm</code> 中，<code>j_factors</code> 是由我们作为参数显式传入的；而在 <code>stochastic_schedule_mm</code> 中，它来自 <code>sch.sample_perfect_tile</code>。</p>
+<p>顾名思义，<code>sch.sample_perfect_tile</code> 会尝试抽取随机数来填充 <code>j_factors</code>。它所采样的因子能够<strong>完美拆分（perfectly split）</strong>该循环。例如，当原始循环长度为 <code>128</code> 时，可能的拆分方式包括：<code>[8, 16]</code>、<code>[32, 4]</code>、<code>[2, 64]</code>（注意 $8 \times 16 = 32 \times 4 = 2 \times 64 = 128$）。</p>
+<p>让我们先运行以下代码块，观察 <code>stochastic_schedule_mm</code> 的效果。尝试多次运行该代码块并观察输出结果的变化，你可能会发现每次运行后 <code>j_1</code> 的循环上界都在变化。</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModule)
+sch = stochastic_schedule_mm(sch)
+
+IPython.display.HTML(code2html(sch.mod.script()))
+</code></pre>
+<p>这里发生的事情是：每次运行 <code>stochastic_schedule_mm</code> 时，它都会随机抽取一组不同的 <code>j_factors</code>。我们可以打印出最近一次运行的轨迹，以查看采样过程中所做的具体决策。</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(sch.trace)
+</code></pre>
+<p>查看轨迹时，请重点关注 <code>sample_perfect_tile</code> 中的 <code>decision=[...]</code> 部分。它对应于我们上一次调用 <code>stochastic_schedule_mm</code> 时 <code>sample_perfect_tile</code> 所选中的具体数值。</p>
+<p>作为观察 <code>stochastic_schedule_mm</code> 不同采样结果的另一种方式，我们可以多次运行以下代码块并查看其轨迹。</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModule)
+sch = stochastic_schedule_mm(sch)
+<span class="hljs-built_in">print</span>(sch.trace)
+</code></pre>
+<h3 id="深入理解随机变换">深入理解随机变换</h3>
+<p>现在让我们更深入地剖析随机调度变换内部究竟发生了什么。我们会发现，它只是对原有确定性变换的一种简单推广，额外引入了两个要素：</p>
+<ul>
+<li>来自 <code>sample_perfect_tile</code> 以及本例未涉及的其他采样操作所生成的随机变量。</li>
+<li>依赖于这些随机变量来采取动作的调度操作。</li>
+</ul>
+<p>让我们尝试逐步执行一次随机变换。</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModule)
+block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, <span class="hljs-string">&quot;main&quot;</span>)
+i, j, k = sch.get_loops(block=block_C)
+j_factors = sch.sample_perfect_tile(loop=j, n=<span class="hljs-number">2</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-built_in">type</span>(j_factors[<span class="hljs-number">0</span>])
+</code></pre>
+<p><code>j_factors</code> 中的元素并不是真正的整数，而是指向被采样随机变量的<strong>符号变量（symbolic variables）</strong>。我们可以将这些变量传递给变换 API，用以指定诸如分块因子之类的选择。</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(sch.trace)
+</code></pre>
+<p>调度轨迹会在 <code>decisions</code> 字段中记录这些符号变量的具体取值。因此，后续步骤能够查阅这些决策，从而决定如何拆分循环。</p>
+<pre><code class="hljs language-python">IPython.display.HTML(code2html(sch.mod.script()))
+</code></pre>
+<p>如果在当前时刻查看代码，我们会发现模块本身保持不变——因为我们目前仅仅采样了随机变量，尚未基于它们执行任何实际的变换动作。</p>
+<p>现在让我们执行部分变换动作：</p>
+<pre><code class="hljs language-python">j_0, j_1 = sch.split(loop=j, factors=j_factors)
+sch.reorder(i, j_0, k, j_1)
+</code></pre>
+<p>这些动作都会被记录在如下轨迹中。</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(sch.trace)
+</code></pre>
+<p>如果我们再次查看代码，变换后的模块此时就已经对应于执行上述动作后的更新版本。</p>
+<pre><code class="hljs language-python">IPython.display.HTML(code2html(sch.mod.script()))
+</code></pre>
+<p>我们可以继续做进一步的变换，得到最终状态。</p>
+<pre><code class="hljs language-python">sch.reorder(i, j_0, k, j_1)
+sch.decompose_reduction(block_C, k)
+</code></pre>
+<pre><code class="hljs language-python">IPython.display.HTML(code2html(sch.mod.script()))
+</code></pre>
+<h2 id="在随机变换空间中搜索">在随机变换空间中搜索</h2>
+<p>你可能已经意识到，取决于每个采样步骤所做出的具体决策，<code>stochastic_schedule_mm</code> 实际上构建了一个<strong>可能程序的搜索空间（search space of possible programs）</strong>。</p>
+<figure class="book-figure"><img src="../assets/images/auto_prog_optim_transformation_search.png" alt="随机变换搜索空间示意图" loading="lazy" /><figcaption>随机变换搜索空间示意图</figcaption></figure>
+<p>回到最初的直觉：我们希望能够指定一组<strong>可能的程序</strong>，而不是仅仅指定单一程序。<code>stochastic_schedule_mm</code> 正好做到了这一点。当然，接下来的自然问题就是：哪一个选择才是最优的？</p>
+<p>我们需要一个搜索算法来回答这个问题。为了展示这里能做什么，我们先在下面的代码块中尝试最直接的搜索算法——随机搜索（random search）。它会反复运行 <code>stochastic_schedule_mm</code>，得到变换后的模块，运行基准测试，并记录历史上的最优结果。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">random_search</span>(<span class="hljs-params">mod: tvm.IRModule, num_trials=<span class="hljs-number">5</span></span>):
+    best_result = <span class="hljs-literal">None</span>
+    best_sch = <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_trials):
+        sch = stochastic_schedule_mm(tvm.s_tir.Schedule(mod))
+        lib = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+        f_timer_after = lib.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, tvm.cpu())
+        result = f_timer_after(a_nd, b_nd, c_nd).mean
+
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;=====Attempt %d, time-cost: %.3f ms====&quot;</span> % (i, result * <span class="hljs-number">1000</span>))
+        <span class="hljs-built_in">print</span>(sch.trace)
+
+        <span class="hljs-comment"># book keep the best result so far</span>
+        <span class="hljs-keyword">if</span> best_result <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">or</span> result &lt; best_result:
+            best_result = result
+            best_sch = sch      
+    
+    <span class="hljs-keyword">return</span> best_sch
+
+sch = random_search(MyModule)
+</code></pre>
+<p>运行该代码后，可以看到它遍历了若干个候选项，并返回 5 次试验中表现最好的那一次。</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(sch.trace)
+</code></pre>
+<p>在工程实践中，我们会使用更聪明的算法。同时，如果我们要针对其他目标设备进行优化，还需要提供诸如在远程设备上执行基准测试之类的附加工具。TVM 的 <code>meta_schedule</code> API 正好提供了这些增强能力。</p>
+<p><code>meta_schedule</code> 是专门用于支持在可能变换空间中进行搜索的命名空间。在幕后，<code>meta_schedule</code> 还完成了许多额外工作：</p>
+<ul>
+<li>跨多进程并行执行基准测试。</li>
+<li>使用代价模型（cost model）以避免每次都必须上机实测。</li>
+<li>直接在变换轨迹（trace）上进行演化搜索（evolutionary search），而不是每次都盲目随机采样。</li>
+</ul>
+<p>尽管幕后包含这些精妙机制，其核心思想始终不变：<strong>利用随机变换指定由优质程序构成的搜索空间，借助 <code>tune_tir</code> API 在该搜索空间内搜索并找到经过优化的解</strong>。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> tvm.s_tir <span class="hljs-keyword">import</span> meta_schedule <span class="hljs-keyword">as</span> ms
+
+database = ms.tune_tir(
+    mod=MyModule,
+    target=tvm.target.Target({<span class="hljs-string">&quot;kind&quot;</span>: <span class="hljs-string">&quot;llvm&quot;</span>, <span class="hljs-string">&quot;num-cores&quot;</span>: <span class="hljs-number">1</span>}),
+    max_trials_global=<span class="hljs-number">64</span>,
+    num_trials_per_iter=<span class="hljs-number">64</span>,
+    space=ms.space_generator.ScheduleFn(stochastic_schedule_mm),
+    work_dir=<span class="hljs-string">&quot;./tune_tmp&quot;</span>,
+)
+
+sch = ms.tir_integration.compile_tir(database, MyModule, tvm.target.Target({<span class="hljs-string">&quot;kind&quot;</span>: <span class="hljs-string">&quot;llvm&quot;</span>, <span class="hljs-string">&quot;num-cores&quot;</span>: <span class="hljs-number">1</span>}))
+</code></pre>
+<p><code>tune_tir</code> 函数会返回在调优过程中找到的优化调度方案。</p>
+<pre><code class="hljs language-python">sch.trace.show()
+</code></pre>
+<pre><code class="hljs language-python">IPython.display.HTML(code2html(sch.mod.script()))
+</code></pre>
+<pre><code class="hljs language-python">lib = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+f_timer_after = lib.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Time cost of MyModule after tuning: %.3f ms&quot;</span> % (f_timer_after(a_nd, b_nd, c_nd).mean * <span class="hljs-number">1000</span>))
+</code></pre>
+<h3 id="利用默认的自动调度autoscheduling">利用默认的自动调度（AutoScheduling）</h3>
+<p>在上一节中，我们展示了如何使用自己手工编写的随机变换来调优工作负载。<code>MetaSchedule</code> 还自带了一套内置的通用随机变换集合，适用于广泛的 TensorIR 计算。由于搜索空间由系统自动生成，这种方法也被称为<strong>自动调度（auto-scheduling）</strong>。我们只需删去 <code>space=ms.space_generator.ScheduleFn(stochastic_schedule_mm)</code> 这一行即可运行它。</p>
+<p>在底层，元调度器（meta-scheduler）会分析每个 Block 的数据访问模式与循环模式，并据此向程序提议随机变换。本章不会深入展开这些通用变换的内部实现，但需要指出的是，它们本质上同样是“代码分析 + 随机变换”的结合体。我们可以运用上一节学到的相同机制来增强自动调度能力，后续章节将进一步探讨这一主题。</p>
+<pre><code class="hljs language-python">database = ms.tune_tir(
+    mod=MyModule,
+    target=tvm.target.Target({<span class="hljs-string">&quot;kind&quot;</span>: <span class="hljs-string">&quot;llvm&quot;</span>, <span class="hljs-string">&quot;num-cores&quot;</span>: <span class="hljs-number">1</span>}),
+    max_trials_global=<span class="hljs-number">64</span>,
+    num_trials_per_iter=<span class="hljs-number">64</span>,
+    work_dir=<span class="hljs-string">&quot;./tune_tmp&quot;</span>,
+)
+sch = ms.tir_integration.compile_tir(database, MyModule, tvm.target.Target({<span class="hljs-string">&quot;kind&quot;</span>: <span class="hljs-string">&quot;llvm&quot;</span>, <span class="hljs-string">&quot;num-cores&quot;</span>: <span class="hljs-number">1</span>}))
+</code></pre>
+<pre><code class="hljs language-python">lib = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+f_timer_after = lib.mod.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Time cost of MyModule after tuning: %.3f ms&quot;</span> % (f_timer_after(a_nd, b_nd, c_nd).mean * <span class="hljs-number">1000</span>))
+</code></pre>
+<p>调优后的运行速度比我们最初的代码快得多。我们可以粗略查看其轨迹与最终代码。就本章目标而言，你不需要理解其中的所有变换。从高层次看，该轨迹主要包含：</p>
+<ul>
+<li>更多层级的循环分块（loop tiling）变换。</li>
+<li>中间计算的向量化（vectorization）。</li>
+<li>循环的并行化（parallelization）与展开（unrolling）。</li>
+</ul>
+<pre><code class="hljs language-python">sch.trace.show()
+</code></pre>
+<pre><code class="hljs language-python">IPython.display.HTML(code2html(sch.mod.script()))
+</code></pre>
+<h3 id="阶段小结">阶段小结</h3>
+<p>让我们先对目前学到的内容做一个阶段检查：</p>
+<ul>
+<li>随机调度使我们能够表达“有哪些可能的变换”。</li>
+<li><code>MetaSchedule</code> 的 <code>tune_tir</code> API 帮助我们在搜索空间中找到高性能解。</li>
+<li><code>MetaSchedule</code> 内置了一套默认的通用随机变换集合，覆盖广泛的搜索空间。</li>
+</ul>
+<h2 id="将优化结果放回端到端模型执行">将优化结果放回端到端模型执行</h2>
+<p>至此，我们已经学会了如何对单个元张量函数实施自动程序优化。那么，如何将其放回并提升端到端模型的执行性能呢？</p>
+<p>从 MLC 的视角来看，自动搜索是一个模块化的步骤：我们只需要用调优得到的新实现替换原来的元张量函数实现即可。</p>
+<p>我们将复用上一章中的两层 MLP 示例。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> torchvision
+<span class="hljs-keyword">import</span> torch
+test_data = torchvision.datasets.FashionMNIST(
+    root=<span class="hljs-string">&quot;data&quot;</span>,
+    train=<span class="hljs-literal">False</span>,
+    download=<span class="hljs-literal">True</span>,
+    transform=torchvision.transforms.ToTensor()
+)
+test_loader = torch.utils.data.DataLoader(test_data, batch_size=<span class="hljs-number">1</span>, shuffle=<span class="hljs-literal">True</span>)
+class_names = [<span class="hljs-string">&#x27;T-shirt/top&#x27;</span>, <span class="hljs-string">&#x27;Trouser&#x27;</span>, <span class="hljs-string">&#x27;Pullover&#x27;</span>, <span class="hljs-string">&#x27;Dress&#x27;</span>, <span class="hljs-string">&#x27;Coat&#x27;</span>,
+               <span class="hljs-string">&#x27;Sandal&#x27;</span>, <span class="hljs-string">&#x27;Shirt&#x27;</span>, <span class="hljs-string">&#x27;Sneaker&#x27;</span>, <span class="hljs-string">&#x27;Bag&#x27;</span>, <span class="hljs-string">&#x27;Ankle boot&#x27;</span>]
+
+img, label = <span class="hljs-built_in">next</span>(<span class="hljs-built_in">iter</span>(test_loader))
+img = img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">28</span>, <span class="hljs-number">28</span>).numpy()
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> matplotlib.pyplot <span class="hljs-keyword">as</span> plt
+
+plt.figure()
+plt.imshow(img[<span class="hljs-number">0</span>])
+plt.colorbar()
+plt.grid(<span class="hljs-literal">False</span>)
+plt.show()
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Class:&quot;</span>, class_names[label[<span class="hljs-number">0</span>]])
+</code></pre>
+<p>我们同样下载本例将使用的预打包模型参数。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Hide outputs</span>
+!wget -nc https://github.com/mlc-ai/web-data/raw/main/models/fasionmnist_mlp_params.pkl
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/e2e_fashionmnist_mlp_model.png" alt="FashionMNIST MLP 模型结构" loading="lazy" /><figcaption>FashionMNIST MLP 模型结构</figcaption></figure>
+<p>作为提醒，上图展示了我们关注的模型结构。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> pickle <span class="hljs-keyword">as</span> pkl
+mlp_params = pkl.load(<span class="hljs-built_in">open</span>(<span class="hljs-string">&quot;fasionmnist_mlp_params.pkl&quot;</span>, <span class="hljs-string">&quot;rb&quot;</span>))
+
+data_nd = tvm.runtime.tensor(img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>))
+nd_params = {k: tvm.runtime.tensor(v) <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> mlp_params.items()}
+</code></pre>
+<p>我们使用一个混合模块（mixture module）：其中大部分组件调用外部环境函数，同时包含一个 TensorIR 函数 <code>linear0</code>。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleMixture</span>: 
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">linear0</span>(<span class="hljs-params">X: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">784</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), 
+                W: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">784</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), 
+                B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>), 
+                Z: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;linear0&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        Y = T.alloc_buffer((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, <span class="hljs-number">128</span>, <span class="hljs-number">784</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+                vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i, j, k])
+                <span class="hljs-keyword">with</span> T.init():
+                    Y[vi, vj] = T.float32(<span class="hljs-number">0</span>)
+                Y[vi, vj] = Y[vi, vj] + X[vi, vk] * W[vj, vk]
+    
+        <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, <span class="hljs-number">128</span>):
+            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Z&quot;</span>):
+                vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+                Z[vi, vj] =  Y[vi, vj] + B[vj]
+
+<span class="hljs-meta">    @R.function</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">784</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), 
+             w0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">784</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), 
+             b0: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>), 
+             w1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">10</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), 
+             b1: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">10</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        <span class="hljs-keyword">with</span> R.dataflow():
+            lv0 = R.call_dps_packed(<span class="hljs-string">&quot;linear0&quot;</span>, (x, w0, b0), R.Tensor((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+            lv1 = R.call_dps_packed(<span class="hljs-string">&quot;env.relu&quot;</span>, (lv0,), R.Tensor((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+            out = R.call_dps_packed(<span class="hljs-string">&quot;env.linear&quot;</span>, (lv1, w1, b1), R.Tensor((<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+            R.output(out)
+        <span class="hljs-keyword">return</span> out
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.register_global_func(<span class="hljs-params"><span class="hljs-string">&quot;env.linear&quot;</span>, override=<span class="hljs-literal">True</span></span>)</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">torch_linear</span>(<span class="hljs-params">x: tvm.runtime.Tensor, 
+                 w: tvm.runtime.Tensor, 
+                 b: tvm.runtime.Tensor, 
+                 out: tvm.runtime.Tensor</span>):
+    x_torch = torch.from_dlpack(x)
+    w_torch = torch.from_dlpack(w)
+    b_torch = torch.from_dlpack(b)
+    out_torch = torch.from_dlpack(out)
+    torch.mm(x_torch, w_torch.T, out=out_torch)
+    torch.add(out_torch, b_torch, out=out_torch)
+
+<span class="hljs-meta">@tvm.register_global_func(<span class="hljs-params"><span class="hljs-string">&quot;env.relu&quot;</span>, override=<span class="hljs-literal">True</span></span>)</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_relu</span>(<span class="hljs-params">x: tvm.runtime.Tensor, 
+                out: tvm.runtime.Tensor</span>):
+    x_torch = torch.from_dlpack(x)
+    out_torch = torch.from_dlpack(out)
+    torch.maximum(x_torch, torch.Tensor([<span class="hljs-number">0.0</span>]), out=out_torch)
+</code></pre>
+<p>我们可以绑定模型参数并检查它是否能给出正确的预测结果。</p>
+<pre><code class="hljs language-python">MyModuleWithParams = relax.transform.BindParams(<span class="hljs-string">&quot;main&quot;</span>, nd_params)(MyModuleMixture)
+</code></pre>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MyModuleWithParams, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd)
+
+pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModuleWithParams Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<p>下面的代码用于评估变换前模块的运行时开销。需要注意，由于这是一个较小的模型，不同运行之间的测量数值可能会略有波动，因此我们只需关注整体量级即可。</p>
+<pre><code class="hljs language-python">ftimer = vm.module.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, tvm.cpu(), number=<span class="hljs-number">100</span>)
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModuleWithParams time-cost: %g ms&quot;</span> % (ftimer(data_nd).mean * <span class="hljs-number">1000</span>))
+</code></pre>
+<p>现在我们已经准备好对 <code>linear0</code> 进行调优。整体流程总结如下图所示。</p>
+<figure class="book-figure"><img src="../assets/images/auto_prog_optim_optim_flow.png" alt="端到端模型自动程序优化流程" loading="lazy" /><figcaption>端到端模型自动程序优化流程</figcaption></figure>
+<p>目前调优 API 只接受包含单个 <code>main</code> 函数的 <code>IRModule</code>，因此我们先将 <code>linear0</code> 提取出来，作为另一个模块的 <code>main</code> 函数传入调优流程。</p>
+<pre><code class="hljs language-python">mod_linear = tvm.IRModule.from_expr(MyModuleMixture[<span class="hljs-string">&quot;linear0&quot;</span>].with_attr(<span class="hljs-string">&quot;global_symbol&quot;</span>, <span class="hljs-string">&quot;main&quot;</span>))
+IPython.display.HTML(code2html(mod_linear.script()))
+</code></pre>
+<pre><code class="hljs language-python">database = ms.tune_tir(
+    mod=mod_linear,
+    target=tvm.target.Target({<span class="hljs-string">&quot;kind&quot;</span>: <span class="hljs-string">&quot;llvm&quot;</span>, <span class="hljs-string">&quot;num-cores&quot;</span>: <span class="hljs-number">1</span>}),
+    max_trials_global=<span class="hljs-number">64</span>,
+    num_trials_per_iter=<span class="hljs-number">64</span>,
+    work_dir=<span class="hljs-string">&quot;./tune_tmp&quot;</span>,
+)
+sch = ms.tir_integration.compile_tir(database, mod_linear, tvm.target.Target({<span class="hljs-string">&quot;kind&quot;</span>: <span class="hljs-string">&quot;llvm&quot;</span>, <span class="hljs-string">&quot;num-cores&quot;</span>: <span class="hljs-number">1</span>}))
+</code></pre>
+<p>现在，我们需要用调优后的新函数替换原始的 <code>linear0</code>。具体做法是先获取 <code>global_var</code>——它是 <code>IRModule</code> 内部函数的“指针（pointer）”引用，然后调用 <code>update_func</code> 将原函数替换为新函数。</p>
+<pre><code class="hljs language-python">MyModuleWithParams2 = relax.transform.BindParams(<span class="hljs-string">&quot;main&quot;</span>, nd_params)(MyModuleMixture)
+new_func = sch.mod[<span class="hljs-string">&quot;main&quot;</span>].with_attr(<span class="hljs-string">&quot;global_symbol&quot;</span>, <span class="hljs-string">&quot;linear0&quot;</span>)
+gv = MyModuleWithParams2.get_global_var(<span class="hljs-string">&quot;linear0&quot;</span>)
+MyModuleWithParams2.update_func(gv, new_func)
+IPython.display.HTML(code2html(MyModuleWithParams2.script()))
+</code></pre>
+<p>从上面的代码中可以看到，<code>linear0</code> 已经被成功替换。</p>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MyModuleWithParams2, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd)
+
+pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModuleWithParams2 Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<p>再次运行计时代码，可以发现执行耗时出现了可观的下降，这主要得益于调优后的新 <code>linear0</code> 函数。</p>
+<pre><code class="hljs language-python">ftimer = vm.module.time_evaluator(<span class="hljs-string">&quot;main&quot;</span>, tvm.cpu(), number=<span class="hljs-number">50</span>)
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MyModuleWithParams2 time-cost: %g ms&quot;</span> % (ftimer(data_nd).mean * <span class="hljs-number">1000</span>))
+</code></pre>
+<h2 id="讨论">讨论</h2>
+<p>你可能已经注意到，前面两章聚焦于<strong>抽象（abstraction）</strong>，而从本章开始，我们的重心转向了<strong>变换（transformation）</strong>。随机变换用于表达“哪些方面可能值得优化”，而无需提前钉死所有具体选择；<code>meta_schedule</code> API 则帮助我们在可能变换组成的空间中搜索并挑出最优方案。</p>
+<p>同样重要的是，将搜索结果重新放回端到端执行流的过程，本质上只是用调优得到的新实现去替换原有函数的实现。</p>
+<p>由此我们再次印证了如下图所示的通用 MLC 流程。在后续课程中，我们将介绍更多针对元张量函数与计算图函数的变换手段。一个优秀的 MLC 流程正是将这些变换有机组合起来，最终生成高效的部署形态。</p>
+<figure class="book-figure"><img src="../assets/images/mlc_process.png" alt="通用 MLC 编译流程" loading="lazy" /><figcaption>通用 MLC 编译流程</figcaption></figure>
+<h2 id="总结">总结</h2>
+<ul>
+<li>随机变换帮助我们声明由可能程序构成的搜索空间。</li>
+<li><code>MetaSchedule</code> 在搜索空间内进行搜索并找出优化后的程序。</li>
+<li>我们可以借助另一次变换，将原始元张量函数替换为优化后的版本，从而更新整个端到端执行流程。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../e2e-assignment/"><span class="pager-dir">← 上一章 (Ch 3.2)</span><span class="pager-title">端到端编译实战作业</span></a>
+        <a class="pager-card next" href="../integration/"><span class="pager-dir">下一章 (Ch 5) →</span><span class="pager-title">与主流 ML 框架集成</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#序言">序言</a></li><li class="toc-h2"><a href="#准备工作">准备工作</a></li><li class="toc-h2"><a href="#回顾变换一个元张量函数">回顾：变换一个元张量函数</a></li><li class="toc-h3"><a href="#变换轨迹transformation-trace">变换轨迹（Transformation Trace）</a></li><li class="toc-h2"><a href="#随机调度变换stochastic-schedule-transformation">随机调度变换（Stochastic Schedule Transformation）</a></li><li class="toc-h3"><a href="#深入理解随机变换">深入理解随机变换</a></li><li class="toc-h2"><a href="#在随机变换空间中搜索">在随机变换空间中搜索</a></li><li class="toc-h3"><a href="#利用默认的自动调度autoscheduling">利用默认的自动调度（AutoScheduling）</a></li><li class="toc-h3"><a href="#阶段小结">阶段小结</a></li><li class="toc-h2"><a href="#将优化结果放回端到端模型执行">将优化结果放回端到端模型执行</a></li><li class="toc-h2"><a href="#讨论">讨论</a></li><li class="toc-h2"><a href="#总结">总结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

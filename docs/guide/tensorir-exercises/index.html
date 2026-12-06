@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 2 章（下）：TensorIR 专项习题与完整解答剖析 · 交互精学版 · MLC Book</title>
+  <meta name="description" content="广播加法、二维卷积与并行化 Schedule 变换习题逐题演练" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../tensorir-exercises/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link active" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 2.3 · 交互精学版</div>
+        <h1 class="chapter-title">第 2 章（下）：TensorIR 专项习题与完整解答剖析</h1>
+        <p class="chapter-subtitle">广播加法、二维卷积与并行化 Schedule 变换习题逐题演练</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../tensorir-exercises/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本精学指南围绕 TensorIR 的两大核心能力——<strong>手工建模（从高层数学语义到低层循环与 TIR 块）</strong>与<strong>程序变换（基于 <code>tvm.s_tir.Schedule</code> 的精确循环调度）</strong>——逐题展开公式推导、内存布局分析、AST 变换轨迹以及硬件微架构级性能解读。所有原题描述、脚手架代码与校验测试均完整保留，且每道习题均配有经静态 AST 推演验证的完整 TVMScript / Schedule 参考解答。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> IPython
+</code></pre>
+<div class="callout"><p><strong>核心方法论：编写 TensorIR 的三步建模流水线</strong></p>
+<ol>
+<li><strong>数学与形状对齐</strong>：明确定义输入/输出张量的维度、数据类型（<code>dtype</code>）以及每个输出元素依赖的归约维度；</li>
+<li><strong>低层循环显式化（<code>lnumpy</code>）</strong>：将 NumPy / PyTorch 的隐式广播、滑窗和归约展开为显式多重 <code>for</code> 循环，并明确写出归约缓冲区的初始化条件；</li>
+<li><strong>TensorIR 块抽象（<code>T.sblock</code>）</strong>：将循环迭代变量绑定到 <code>T.axis.spatial</code>（空间并行轴 <code>S</code>）或 <code>T.axis.reduce</code>（归约累加轴 <code>R</code>），并用 <code>with T.init():</code> 声明归约初值，使调度器能够合法地分析数据依赖与读写区域。</li>
+</ol>
+</div>
+<h2 id="第一节如何编写-tensorir">第一节：如何编写 TensorIR</h2>
+<p>在本节中，我们根据高层计算描述（NumPy 或 PyTorch）手工编写 TensorIR 程序，并编译到 LLVM CPU 后端进行数值验证。</p>
+<h3 id="示例逐元素加法">示例：逐元素加法</h3>
+<p>首先使用 NumPy 构造输入张量并计算参考结果：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># init data</span>
+a = np.arange(<span class="hljs-number">16</span>).reshape(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>)
+b = np.arange(<span class="hljs-number">16</span>, <span class="hljs-number">0</span>, -<span class="hljs-number">1</span>).reshape(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># numpy version</span>
+c_np = a + b
+c_np
+</code></pre>
+<p>在直接编写 TensorIR 之前，应先将高层计算抽象（<code>ndarray + ndarray</code>）翻译为包含显式循环和元素索引的低层 Python 实现。<strong>工程关键点</strong>：通过 <code>np.empty</code> 或 <code>T.alloc_buffer</code> 分配的输出缓冲区内存包含未初始化的脏数据，其初始值并不保证为 <code>0</code>——对于逐元素覆盖写算子每次写入都会覆写旧值，但对于矩阵乘、卷积等<strong>累加型归约算子</strong>，必须在累加前显式初始化为 <code>0</code>。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># low-level numpy version</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_add</span>(<span class="hljs-params">a: np.ndarray, b: np.ndarray, c: np.ndarray</span>):
+  <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+    <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+      c[i, j] = a[i, j] + b[i, j]
+c_lnumpy = np.empty((<span class="hljs-number">4</span>, <span class="hljs-number">4</span>), dtype=np.int64)
+lnumpy_add(a, b, c_lnumpy)
+c_lnumpy
+</code></pre>
+<p>进一步将其翻译为 TensorIR，并通过 <code>tvm.compile(..., target=&quot;llvm&quot;)</code> 编译与对比：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># TensorIR version</span>
+<span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyAdd</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>)</span>):
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;add&quot;</span>})
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+        vi = T.axis.spatial(<span class="hljs-number">4</span>, i)
+        vj = T.axis.spatial(<span class="hljs-number">4</span>, j)
+        C[vi, vj] = A[vi, vj] + B[vi, vj]
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyAdd, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(a)
+b_tvm = tvm.runtime.tensor(b)
+c_tvm = tvm.runtime.tensor(np.empty((<span class="hljs-number">4</span>, <span class="hljs-number">4</span>), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;add&quot;</span>](a_tvm, b_tvm, c_tvm)
+np.testing.assert_allclose(c_tvm.numpy(), c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<div class="callout"><p><strong>语法拆解：<code>MyAdd</code> 中的关键 TensorIR 构造</strong></p>
+<ul>
+<li><strong><code>T.grid(4, 4)</code></strong>：嵌套串行循环的语法糖，等价于 <code>for i in T.serial(4): for j in T.serial(4):</code>。</li>
+<li><strong><code>with T.sblock(&quot;C&quot;):</code></strong>：定义一个计算块（Schedule Block）。Block 将外部循环变量 <code>(i, j)</code> 与内部块迭代变量 <code>(vi, vj)</code> 解耦，方便后续在不改动算子计算式的前提下重排、切分或并行化外部循环。</li>
+<li><strong><code>T.axis.spatial(4, i)</code></strong>：声明 <code>vi</code> 的定义域为 $[0, 4)$、绑定到外部表达式 <code>i</code>，且不同 <code>vi</code> 迭代之间<strong>无循环携带依赖</strong>（可安全并行/向量化）。</li>
+<li><strong>隐式读写区域</strong>：TVMScript 会根据块体内的缓冲区访问自动补全 <code>T.reads(A[vi, vj], B[vi, vj])</code> 与 <code>T.writes(C[vi, vj])</code>。</li>
+</ul>
+</div>
+<h3 id="练习-1广播加法broadcast-add">练习 1：广播加法（Broadcast Add）</h3>
+<p><strong>题目要求</strong>：编写一个支持广播机制的 TensorIR 函数，将二维数组 <code>a</code>（形状 <code>(4, 4)</code>）与一维数组 <code>b</code>（形状 <code>(4,)</code>）相加。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># init data</span>
+a = np.arange(<span class="hljs-number">16</span>).reshape(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>)
+b = np.arange(<span class="hljs-number">4</span>, <span class="hljs-number">0</span>, -<span class="hljs-number">1</span>).reshape(<span class="hljs-number">4</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># numpy version</span>
+c_np = a + b
+c_np
+</code></pre>
+<p><strong>脚手架代码与测试校验</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyAdd</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>():
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;add&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-comment"># TODO</span>
+    ...
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyAdd, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(a)
+b_tvm = tvm.runtime.tensor(b)
+c_tvm = tvm.runtime.tensor(np.empty((<span class="hljs-number">4</span>, <span class="hljs-number">4</span>), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;add&quot;</span>](a_tvm, b_tvm, c_tvm)
+np.testing.assert_allclose(c_tvm.numpy(), c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<h4>数学与索引推导</h4>
+<p>按照 NumPy 的<strong>尾维度右对齐（right-aligned broadcasting）</strong>规则，形状 <code>(4, 4)</code> 与 <code>(4,)</code> 在广播时先在左侧补 1 对齐为 <code>(4, 4)</code> 与 <code>(1, 4)</code>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">张量</th>
+<th style="text-align:center">原始形状</th>
+<th style="text-align:center">广播对齐形状</th>
+<th style="text-align:center">逻辑步长（元素级）</th>
+<th style="text-align:center">索引映射 $(i, j)$</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>A</code></td>
+<td style="text-align:center"><code>(4, 4)</code></td>
+<td style="text-align:center"><code>(4, 4)</code></td>
+<td style="text-align:center"><code>(4, 1)</code></td>
+<td style="text-align:center"><code>A[i, j]</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>B</code></td>
+<td style="text-align:center"><code>(4,)</code></td>
+<td style="text-align:center"><code>(1, 4)</code></td>
+<td style="text-align:center"><code>(0, 1)</code></td>
+<td style="text-align:center"><code>B[j]</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>C</code></td>
+<td style="text-align:center"><code>(4, 4)</code></td>
+<td style="text-align:center"><code>(4, 4)</code></td>
+<td style="text-align:center"><code>(4, 1)</code></td>
+<td style="text-align:center"><code>C[i, j]</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>由于 <code>B</code> 在第 0 维的广播步长为 $0$，对于任意 $i \in \{0,1,2,3\}$ 和 $j \in \{0,1,2,3\}$，数学计算定义为：</p>
+<p>\[C[i, j] = A[i, j] + B[j]\]</p>
+<p>在编写 TVMScript 函数签名时有两个常见细节需要注意：</p>
+<ol>
+<li><strong>单元素元组写法</strong>：一维缓冲区形状必须写成 <code>T.Buffer((4,), &quot;int64&quot;)</code>（保留逗号）或 <code>T.Buffer([4], &quot;int64&quot;)</code>，因为 Python 中 <code>(4)</code> 仅是整型字面量 <code>4</code> 而非元组；</li>
+<li><strong><code>&quot;tirx.noalias&quot;: True</code></strong>：向编译器承诺参数指针 <code>A</code>、<code>B</code>、<code>C</code> 指向互不重叠的内存区域，允许 LLVM 放心地做向量加载、指令重排与循环变换，而无需插入运行时指针重叠检查。</li>
+</ol>
+<details class="problem-details"><summary>参考解答与逐行解析</summary><div class="details-body"><p>完整的可编译参考实现如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyAdd</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>,</span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>)</span>):
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;add&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+        vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+        C[vi, vj] = A[vi, vj] + B[vj]
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyAdd, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(a)
+b_tvm = tvm.runtime.tensor(b)
+c_tvm = tvm.runtime.tensor(np.empty((<span class="hljs-number">4</span>, <span class="hljs-number">4</span>), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;add&quot;</span>](a_tvm, b_tvm, c_tvm)
+np.testing.assert_allclose(c_tvm.numpy(), c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<p><strong>逐行解析</strong>：</p>
+<ul>
+<li><strong>第 4–6 行</strong>：声明三个参数缓冲区，注意 <code>B</code> 的维度为 <code>(4,)</code>，<code>dtype</code> 与 <code>np.arange</code> 在 64 位平台上默认生成的 <code>np.int64</code> 保持一致（<code>&quot;int64&quot;</code>）。</li>
+<li><strong>第 8 行</strong>：<code>for i, j in T.grid(4, 4):</code> 遍历输出张量 <code>C</code> 的全部 $4 \times 4 = 16$ 个空间位置。</li>
+<li><strong>第 10 行</strong>：<code>vi, vj = T.axis.remap(&quot;SS&quot;, [i, j])</code> 是语法糖，严格等价于：<pre><code class="hljs language-python">vi = T.axis.spatial(<span class="hljs-number">4</span>, i)
+vj = T.axis.spatial(<span class="hljs-number">4</span>, j)
+</code></pre>
+两个迭代轴均为空间轴（<code>&quot;S&quot;</code>），因为对不同 <code>(vi, vj)</code> 的写操作互不干扰。</li>
+<li><strong>第 11 行</strong>：<code>C[vi, vj] = A[vi, vj] + B[vj]</code>，索引 <code>B[vj]</code> 中不包含 <code>vi</code>，从而在 IR 层面显式表达了 <code>B</code> 沿第 0 维的广播复用（在硬件上 <code>B[0..3]</code> 共 32 字节可常驻 L1 缓存或向量寄存器，供 <code>A</code> 的 4 行重复使用）。</li>
+</ul>
+</div></details>
+<hr>
+<h3 id="练习-2二维卷积2d-convolution">练习 2：二维卷积（2D Convolution）</h3>
+<p><strong>题目要求</strong>：针对 NCHW 布局、步长 <code>stride=1</code>、零填充 <code>padding=0</code> 的二维卷积编写 TensorIR 函数 <code>MyConv</code>，并与 PyTorch <code>torch.nn.functional.conv2d</code> 对齐校验。</p>
+<p>NCHW 布局下二维卷积的数学定义如下：</p>
+<p>\[\operatorname{Conv}[b, k, i, j] = \sum_{di, dj, q} A[b, q, \text{strides} \cdot i + di, \text{strides} \cdot j + dj] \cdot W[k, q, di, dj]\]</p>
+<p>其中，<code>A</code> 为输入特征图，<code>W</code> 为卷积核权重，<code>b</code> 为批索引，<code>k</code> 为输出通道索引，<code>i</code>、<code>j</code> 为输出特征图的高与宽索引，<code>di</code>、<code>dj</code> 为卷积核空间索引，<code>q</code> 为输入通道索引，<code>strides</code> 为滑动步长。</p>
+<pre><code class="hljs language-python">N, CI, H, W, CO, K = <span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>
+OUT_H, OUT_W = H - K + <span class="hljs-number">1</span>, W - K + <span class="hljs-number">1</span>
+data = np.arange(N*CI*H*W).reshape(N, CI, H, W)
+weight = np.arange(CO*CI*K*K).reshape(CO, CI, K, K)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># torch version</span>
+<span class="hljs-keyword">import</span> torch
+data_torch = torch.Tensor(data)
+weight_torch = torch.Tensor(weight)
+conv_torch = torch.nn.functional.conv2d(data_torch, weight_torch)
+conv_torch = conv_torch.numpy().astype(np.int64)
+conv_torch
+</code></pre>
+<p><strong>脚手架代码与测试校验</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyConv</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">conv</span>():
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;conv&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-comment"># TODO</span>
+    ...
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyConv, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+data_tvm = tvm.runtime.tensor(data)
+weight_tvm = tvm.runtime.tensor(weight)
+conv_tvm = tvm.runtime.tensor(np.empty((N, CO, OUT_H, OUT_W), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;conv&quot;</span>](data_tvm, weight_tvm, conv_tvm)
+np.testing.assert_allclose(conv_tvm.numpy(), conv_torch, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<h4>数学推导、迭代空间与滑窗访存分析</h4>
+<ol>
+<li>
+<p><strong>输出维度公式与本题具体数值</strong>：
+一般地，对于输入高/宽 $(H, W)$、卷积核大小 $K$、步长 $S$、填充 $P$，输出空间尺寸为：
+\[\text{OUT\_H} = \left\lfloor \frac{H + 2P - K}{S} \right\rfloor + 1, \quad \text{OUT\_W} = \left\lfloor \frac{W + 2P - K}{S} \right\rfloor + 1\]
+代入 $H = W = 8, K = 3, S = 1, P = 0$，得 $\text{OUT\_H} = \text{OUT\_W} = 6$。三个张量的精确形状与 <code>dtype</code> 为：</p>
+<ul>
+<li>输入 <code>A</code>：<code>(1, 1, 8, 8)</code>，<code>&quot;int64&quot;</code></li>
+<li>权重 <code>W</code>：<code>(2, 1, 3, 3)</code>，<code>&quot;int64&quot;</code></li>
+<li>输出 <code>C</code>：<code>(1, 2, 6, 6)</code>，<code>&quot;int64&quot;</code></li>
+</ul>
+</li>
+<li>
+<p><strong>边界安全性验证</strong>：
+当 $i \in [0, 5], di \in [0, 2]$ 时，输入行索引满足：
+\[0 \le i + di \le 5 + 2 = 7 < H = 8\]
+同理 $0 \le j + dj \le 7 < W = 8$，因此无须边界判断（无需 <code>if</code> 掩码即可直接寻址）。</p>
+</li>
+<li>
+<p><strong>7 维迭代轴分类（4S + 3R）</strong>：
+卷积本质上是 <strong>4 个空间轴（Spatial）</strong> 与 <strong>3 个归约轴（Reduce）</strong> 组成的 7 重循环：</p>
+</li>
+</ol>
+<pre><code class="hljs language-text">  输入特征图 A[b, q, 8, 8]              卷积核 W[k, q, 3, 3]          输出 C[b, k, 6, 6]
+  +-----------------------+             +-----------+                 +-----------------+
+  | . . . . . . . .       |             | w00 w01 w02 |               | c00 ... c05     |
+  | . [a00 a01 a02] . . . |  * (乘累加)  | w10 w11 w12 |  ===求和===&gt;  | ...  C[b,k,i,j] |
+  | . [a10 a11 a12] . . . |             | w20 w21 w22 |               | c50 ... c55     |
+  | . [a20 a21 a22] . . . |             +-----------+                 +-----------------+
+  +-----------------------+
+   滑窗左上角 (i, j) ∈ [0,6)×[0,6)      偏移 (di, dj) ∈ [0,3)×[0,3)
+   沿输入通道 q ∈ [0,1) 及 (di, dj) 执行 3 维归约求和 (RRR)
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:center">迭代轴</th>
+<th style="text-align:left">含义</th>
+<th style="text-align:center">范围</th>
+<th style="text-align:center">轴类型</th>
+<th style="text-align:center">是否参与输出 <code>C</code> 索引</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center"><code>vb</code></td>
+<td style="text-align:left">批大小 <code>N</code></td>
+<td style="text-align:center"><code>[0, 1)</code></td>
+<td style="text-align:center"><code>S</code> (spatial)</td>
+<td style="text-align:center">是（第 0 维）</td>
+</tr>
+<tr>
+<td style="text-align:center"><code>vk</code></td>
+<td style="text-align:left">输出通道 <code>CO</code></td>
+<td style="text-align:center"><code>[0, 2)</code></td>
+<td style="text-align:center"><code>S</code> (spatial)</td>
+<td style="text-align:center">是（第 1 维）</td>
+</tr>
+<tr>
+<td style="text-align:center"><code>vi</code></td>
+<td style="text-align:left">输出高度 <code>OUT_H</code></td>
+<td style="text-align:center"><code>[0, 6)</code></td>
+<td style="text-align:center"><code>S</code> (spatial)</td>
+<td style="text-align:center">是（第 2 维）</td>
+</tr>
+<tr>
+<td style="text-align:center"><code>vj</code></td>
+<td style="text-align:left">输出宽度 <code>OUT_W</code></td>
+<td style="text-align:center"><code>[0, 6)</code></td>
+<td style="text-align:center"><code>S</code> (spatial)</td>
+<td style="text-align:center">是（第 3 维）</td>
+</tr>
+<tr>
+<td style="text-align:center"><code>vq</code></td>
+<td style="text-align:left">输入通道 <code>CI</code></td>
+<td style="text-align:center"><code>[0, 1)</code></td>
+<td style="text-align:center"><code>R</code> (reduce)</td>
+<td style="text-align:center">否（归约消去）</td>
+</tr>
+<tr>
+<td style="text-align:center"><code>vdi</code></td>
+<td style="text-align:left">卷积核高度 <code>K</code></td>
+<td style="text-align:center"><code>[0, 3)</code></td>
+<td style="text-align:center"><code>R</code> (reduce)</td>
+<td style="text-align:center">否（归约消去）</td>
+</tr>
+<tr>
+<td style="text-align:center"><code>vdj</code></td>
+<td style="text-align:left">卷积核宽度 <code>K</code></td>
+<td style="text-align:center"><code>[0, 3)</code></td>
+<td style="text-align:center"><code>R</code> (reduce)</td>
+<td style="text-align:center">否（归约消去）</td>
+</tr>
+</tbody>
+</table></div>
+<ol start="4">
+<li><strong>归约初始化 <code>with T.init():</code> 与严格类型匹配</strong>：
+<ul>
+<li>在 TensorIR 中，凡是含 <code>R</code> 轴的累加块都必须通过 <code>with T.init():</code> 声明归约初值；语义上，它仅在所有归约轴同时为 <code>0</code>（即 <code>vq == 0 and vdi == 0 and vdj == 0</code>）时执行一次。</li>
+<li><strong>类型陷阱</strong>：TVMScript 中裸写的整数字面量 <code>0</code> 默认类型为 <code>int32</code>，而此处输出缓冲区 <code>C</code> 的类型是 <code>int64</code>，因此必须写 <code>T.int64(0)</code> 以避免 TVMScript 解析期类型检查报错。</li>
+<li>顺带一提，参考代码中的 <code>torch.Tensor(data)</code> 以 <code>float32</code> 执行计算再转回 <code>int64</code>；因为本题最大元素乘积和不超过 $9 \times 63 \times 17 = 9639 \ll 2^{24}$，FP32 可以精确表示全部中间整数结果，故与整数卷积完全一致。</li>
+</ul>
+</li>
+</ol>
+<details class="problem-details"><summary>参考解答与逐行解析</summary><div class="details-body"><p>完整的可编译参考实现如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyConv</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">conv</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+           W: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">2</span>, <span class="hljs-number">1</span>, <span class="hljs-number">3</span>, <span class="hljs-number">3</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+           C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">6</span>, <span class="hljs-number">6</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>)</span>):
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;conv&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-keyword">for</span> b, k, i, j, q, di, dj <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">6</span>, <span class="hljs-number">6</span>, <span class="hljs-number">1</span>, <span class="hljs-number">3</span>, <span class="hljs-number">3</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;conv&quot;</span>):
+        vb, vk, vi, vj, vq, vdi, vdj = T.axis.remap(
+            <span class="hljs-string">&quot;SSSSRRR&quot;</span>, [b, k, i, j, q, di, dj]
+        )
+        <span class="hljs-keyword">with</span> T.init():
+          C[vb, vk, vi, vj] = T.int64(<span class="hljs-number">0</span>)
+        C[vb, vk, vi, vj] = (
+            C[vb, vk, vi, vj]
+            + A[vb, vq, vi + vdi, vj + vdj] * W[vk, vq, vdi, vdj]
+        )
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyConv, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+data_tvm = tvm.runtime.tensor(data)
+weight_tvm = tvm.runtime.tensor(weight)
+conv_tvm = tvm.runtime.tensor(np.empty((N, CO, OUT_H, OUT_W), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;conv&quot;</span>](data_tvm, weight_tvm, conv_tvm)
+np.testing.assert_allclose(conv_tvm.numpy(), conv_torch, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<p><strong>逐行解析</strong>：</p>
+<ul>
+<li><strong>第 4–6 行</strong>：三个缓冲区按 <code>rt_lib[&quot;conv&quot;](data_tvm, weight_tvm, conv_tvm)</code> 的调用顺序依次对应输入 <code>A</code>、权重 <code>W</code>、输出 <code>C</code>，维度精确匹配 <code>(N, CI, H, W)</code>、<code>(CO, CI, K, K)</code> 和 <code>(N, CO, OUT_H, OUT_W)</code>。</li>
+<li><strong>第 8 行</strong>：<code>T.grid(1, 2, 6, 6, 1, 3, 3)</code> 按「先空间轴 <code>(b, k, i, j)</code>、后归约轴 <code>(q, di, dj)</code>」的规范顺序构造 7 层循环。注意 <code>q, di, dj</code> 三者之间加法满足交换律与结合律，互换三者顺序不影响数值正确性，但将空间轴置于外层、归约轴置于内层可使每个输出元素 <code>C[vb, vk, vi, vj]</code> 一次性完成全部累加。</li>
+<li><strong>第 10–12 行</strong>：<code>T.axis.remap(&quot;SSSSRRR&quot;, ...)</code> 将前 4 个轴标记为空间轴、后 3 个轴标记为归约轴。这一标注是后续调度器判断合法性的前提（例如只有 <code>S</code> 轴可以直接 <code>parallel</code>，而 <code>R</code> 轴若要拆分重排则必须维护初始化与累加依赖）。</li>
+<li><strong>第 13–14 行</strong>：<code>with T.init(): C[vb, vk, vi, vj] = T.int64(0)</code> 在进入归约维度首元素时清零目标累加单元。</li>
+<li><strong>第 15–18 行</strong>：执行乘累加。因为 <code>stride=1</code>，公式中的 <code>strides * i + di</code> 化简为 <code>vi + vdi</code>，<code>strides * j + dj</code> 化简为 <code>vj + vdj</code>。</li>
+<li><strong>工程延伸（支持非零 <code>padding</code> 与任意 <code>stride</code>）</strong>：若 <code>padding = P &gt; 0</code>，常规编译器做法不是在卷积内层循环里写带 <code>T.if_then_else</code> 的分支（分支会破坏向量化与流水线），而是先通过一个独立的 <code>PadInput</code> Block 将输入零填充到形状 <code>(N, CI, H + 2*P, W + 2*P)</code> 的中间缓冲区，再在卷积 Block 内做无分支滑窗 <code>PadA[vb, vq, stride * vi + vdi, stride * vj + vdj]</code>。</li>
+</ul>
+</div></details>
+<hr>
+<h2 id="第二节如何变换-tensorir">第二节：如何变换 TensorIR</h2>
+<p>TensorIR 不仅是描述算子的 DSL，更是面向程序变换的中间表示。本节先引入三个直接控制循环执行方式的调度原语，随后以 Transformer 常见的批量矩阵乘法接 ReLU 激活算子 <code>bmm_relu</code> 为例，完整演练多阶段调度变换。</p>
+<h3 id="parallelvectorize-与-unroll"><code>parallel</code>、<code>vectorize</code> 与 <code>unroll</code></h3>
+<p>这三个原语均作用于单个循环句柄（<code>LoopRV</code>），通过修改 TIR <code>ForNode</code> 的执行属性（<code>ForKind</code>）来指导底层代码生成器（如 LLVM）如何将循环映射到硬件执行单元：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyAdd</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>)</span>):
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;add&quot;</span>})
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+        vi = T.axis.spatial(<span class="hljs-number">4</span>, i)
+        vj = T.axis.spatial(<span class="hljs-number">4</span>, j)
+        C[vi, vj] = A[vi, vj] + B[vi, vj]
+
+sch = tvm.s_tir.Schedule(MyAdd)
+block = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, func_name=<span class="hljs-string">&quot;add&quot;</span>)
+i, j = sch.get_loops(block)
+i0, i1 = sch.split(i, factors=[<span class="hljs-number">2</span>, <span class="hljs-number">2</span>])
+sch.parallel(i0)
+sch.unroll(i1)
+sch.vectorize(j)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>上述调度将 <code>MyAdd</code> 的循环结构变换为：</p>
+<ul>
+<li><code>for i0 in T.parallel(2):</code>（线程级并行）</li>
+<li><code>  for i1 in T.unroll(2):</code>（编译期完全展开为 2 份无循环开销的体代码）</li>
+<li><code>    for j in T.vectorized(4):</code>（4 通道 SIMD 向量指令）</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">调度原语</th>
+<th style="text-align:left">生成的 TIR 标记</th>
+<th style="text-align:left">底层硬件与编译映射</th>
+<th style="text-align:left">典型适用位置与约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>sch.parallel(loop)</code></td>
+<td style="text-align:left"><code>T.parallel(N)</code></td>
+<td style="text-align:left">降低为 TVM 线程池 / OpenMP 多线程并行派发</td>
+<td style="text-align:left"><strong>最外层</strong>粗粒度独立空间循环；禁止作用于存在写冲突的归约循环，且粒度过细会引入显著线程同步开销</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sch.vectorize(loop)</code></td>
+<td style="text-align:left"><code>T.vectorized(W)</code></td>
+<td style="text-align:left">降低为 LLVM <code>&lt;W x dtype&gt;</code> 向量 IR，映射至 AVX2/AVX-512/NEON SIMD 指令</td>
+<td style="text-align:left"><strong>最内层</strong>连续访存（unit-stride）的小型空间循环；循环长度 $W$ 通常取 SIMD 寄存器宽度的倍数（如 AVX2 FP32 取 $W=8$）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sch.unroll(loop)</code></td>
+<td style="text-align:left"><code>T.unroll(K)</code></td>
+<td style="text-align:left">编译期将循环体复制 $K$ 份并常量折叠索引</td>
+<td style="text-align:left"><strong>次内层或内层</strong>极小常量范围循环（如 $K=4$）；消除循环计数与条件跳转指令，暴露多条独立 FMA 链以隐藏流水线延迟，但展开因子过大会导致寄存器溢出（register spilling）和指令缓存（I-Cache）膨胀</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h3 id="练习-3变换批量矩阵乘法程序">练习 3：变换批量矩阵乘法程序</h3>
+<h4>数学定义与原始低层实现</h4>
+<p><code>bmm_relu</code>（Batched Matrix Multiplication + ReLU）的数学定义分为两个阶段：</p>
+<ul>
+<li>$Y_{n, i, j} = \sum_k A_{n, i, k} \times B_{n, k, j}$</li>
+<li>$C_{n, i, j} = \operatorname{relu}(Y_{n, i, j}) = \max(Y_{n, i, j}, 0)$</li>
+</ul>
+<p>题目给出的低层 NumPy 参考实现如下（规模 $N = 16, M = 128, N_{\text{col}} = 128, K = 128$，单精度浮点 <code>float32</code>）：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mm_relu_v2</span>(<span class="hljs-params">A: np.ndarray, B: np.ndarray, C: np.ndarray</span>):
+    Y = np.empty((<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">16</span>):
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                    <span class="hljs-keyword">if</span> k == <span class="hljs-number">0</span>:
+                        Y[n, i, j] = <span class="hljs-number">0</span>
+                    Y[n, i, j] = Y[n, i, j] + A[n, i, k] * B[n, k, j]
+    <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">16</span>):
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                C[n, i, j] = <span class="hljs-built_in">max</span>(Y[n, i, j], <span class="hljs-number">0</span>)
+</code></pre>
+<p><strong>子任务 3.1 脚手架代码（编写原始 <code>MyBmmRelu</code>）</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyBmmRelu</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">bmm_relu</span>():
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;bmm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-comment"># TODO</span>
+    ...
+
+sch = tvm.s_tir.Schedule(MyBmmRelu)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+<span class="hljs-comment"># Also please validate your result</span>
+</code></pre>
+<h4>子任务 3.1 推导要点</h4>
+<p>与单 Block 的逐元素加法和卷积不同，<code>bmm_relu</code> 包含<strong>两个存在生产者-消费者依赖的 Block</strong>：</p>
+<ol>
+<li><strong>中间缓冲区分配</strong>：在函数体内使用 <code>Y = T.alloc_buffer((16, 128, 128), dtype=&quot;float32&quot;)</code>（等价于 <code>[16, 128, 128]</code>）在 <code>root</code> 块内申请临时缓冲区；</li>
+<li><strong>生产者块 <code>T.sblock(&quot;Y&quot;)</code></strong>：4 维循环 <code>(n, i, j, k)</code> 对应 <code>&quot;SSSR&quot;</code>，使用 <code>with T.init(): Y[vn, vi, vj] = T.float32(0)</code> 替代 <code>lnumpy</code> 中的 <code>if k == 0:</code> 分支；</li>
+<li><strong>消费者块 <code>T.sblock(&quot;C&quot;)</code></strong>：3 维循环 <code>(n, i, j)</code> 对应 <code>&quot;SSS&quot;</code>，计算 <code>C[vn, vi, vj] = T.max(Y[vn, vi, vj], T.float32(0))</code>；注意 <code>0</code> 必须写为 <code>T.float32(0)</code>，且块名必须严格为 <code>&quot;Y&quot;</code> 和 <code>&quot;C&quot;</code>，以便后续 <code>sch.get_sblock(&quot;Y&quot;, ...)</code> 与 <code>TargetModule</code> 中的 <code>&quot;Y_init&quot;</code> / <code>&quot;Y_update&quot;</code> / <code>&quot;C&quot;</code> 精准对应。</li>
+</ol>
+<details class="problem-details"><summary>参考解答与逐行解析（子任务 3.1：编写 MyBmmRelu 与数值验证）</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyBmmRelu</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">bmm_relu</span>(<span class="hljs-params">
+      A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+      B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+      C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+  </span>):
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;bmm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    Y = T.alloc_buffer((<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> n, i, j, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y&quot;</span>):
+        vn, vi, vj, vk = T.axis.remap(<span class="hljs-string">&quot;SSSR&quot;</span>, [n, i, j, k])
+        <span class="hljs-keyword">with</span> T.init():
+          Y[vn, vi, vj] = T.float32(<span class="hljs-number">0</span>)
+        Y[vn, vi, vj] = Y[vn, vi, vj] + A[vn, vi, vk] * B[vn, vk, vj]
+    <span class="hljs-keyword">for</span> n, i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+        vn, vi, vj = T.axis.remap(<span class="hljs-string">&quot;SSS&quot;</span>, [n, i, j])
+        C[vn, vi, vj] = T.<span class="hljs-built_in">max</span>(Y[vn, vi, vj], T.float32(<span class="hljs-number">0</span>))
+
+sch = tvm.s_tir.Schedule(MyBmmRelu)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+
+<span class="hljs-comment"># 数值正确性校验（与 NumPy 批量矩阵乘 + ReLU 对比）</span>
+a_np = np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>)
+b_np = np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>)
+c_ref = np.maximum(np.matmul(a_np, b_np), <span class="hljs-number">0.0</span>)
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyBmmRelu, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(a_np)
+b_tvm = tvm.runtime.tensor(b_np)
+c_tvm = tvm.runtime.tensor(np.empty((<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+rt_lib[<span class="hljs-string">&quot;bmm_relu&quot;</span>](a_tvm, b_tvm, c_tvm)
+np.testing.assert_allclose(c_tvm.numpy(), c_ref, rtol=<span class="hljs-number">1e-4</span>, atol=<span class="hljs-number">1e-4</span>)
+</code></pre>
+<p><strong>逐行解析</strong>：</p>
+<ul>
+<li><strong>第 10 行</strong>：<code>Y = T.alloc_buffer((16, 128, 128), dtype=&quot;float32&quot;)</code> 在根块中声明中间张量 <code>Y</code>。</li>
+<li><strong>第 11–16 行</strong>：<code>sblock(&quot;Y&quot;)</code> 完成 $16$ 个 $128 \times 128$ 矩阵乘的累加计算。<code>A[vn, vi, vk]</code> 与 <code>B[vn, vk, vj]</code> 共享批索引 <code>vn</code> 与归约索引 <code>vk</code>。</li>
+<li><strong>第 17–20 行</strong>：<code>sblock(&quot;C&quot;)</code> 逐元素执行 ReLU。因为 <code>float32</code> 浮点加法不严格满足结合律，检验矩阵乘时设置 <code>rtol=1e-4, atol=1e-4</code> 以容忍不同求值次序带来的舍入误差。</li>
+</ul>
+</div></details>
+<hr>
+<h4>目标程序与子任务 3.2（Schedule 变换）</h4>
+<p>题目给定的目标程序 <code>TargetModule</code> 如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">TargetModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">bmm_relu</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>) -&gt; <span class="hljs-literal">None</span>:
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;bmm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        Y = T.alloc_buffer([<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i0 <span class="hljs-keyword">in</span> T.parallel(<span class="hljs-number">16</span>):
+            <span class="hljs-keyword">for</span> i1, i2_0 <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">16</span>):
+                <span class="hljs-keyword">for</span> ax0_init <span class="hljs-keyword">in</span> T.vectorized(<span class="hljs-number">8</span>):
+                    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y_init&quot;</span>):
+                        n, i = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i0, i1])
+                        j = T.axis.spatial(<span class="hljs-number">128</span>, i2_0 * <span class="hljs-number">8</span> + ax0_init)
+                        Y[n, i, j] = T.float32(<span class="hljs-number">0</span>)
+                <span class="hljs-keyword">for</span> ax1_0 <span class="hljs-keyword">in</span> T.serial(<span class="hljs-number">32</span>):
+                    <span class="hljs-keyword">for</span> ax1_1 <span class="hljs-keyword">in</span> T.unroll(<span class="hljs-number">4</span>):
+                        <span class="hljs-keyword">for</span> ax0 <span class="hljs-keyword">in</span> T.serial(<span class="hljs-number">8</span>):
+                            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y_update&quot;</span>):
+                                n, i = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i0, i1])
+                                j = T.axis.spatial(<span class="hljs-number">128</span>, i2_0 * <span class="hljs-number">8</span> + ax0)
+                                k = T.axis.reduce(<span class="hljs-number">128</span>, ax1_0 * <span class="hljs-number">4</span> + ax1_1)
+                                Y[n, i, j] = Y[n, i, j] + A[n, i, k] * B[n, k, j]
+                <span class="hljs-keyword">for</span> i2_1 <span class="hljs-keyword">in</span> T.vectorized(<span class="hljs-number">8</span>):
+                    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                        n, i = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i0, i1])
+                        j = T.axis.spatial(<span class="hljs-number">128</span>, i2_0 * <span class="hljs-number">8</span> + i2_1)
+                        C[n, i, j] = T.<span class="hljs-built_in">max</span>(Y[n, i, j], T.float32(<span class="hljs-number">0</span>))
+</code></pre>
+<p><strong>子任务 3.2 脚手架代码（五步变换模板）</strong>：</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyBmmRelu)
+<span class="hljs-comment"># <span class="hljs-doctag">TODO:</span> transformations</span>
+<span class="hljs-comment"># Hints: you can use</span>
+<span class="hljs-comment"># `IPython.display.Code(sch.mod.script(), language=&quot;python&quot;)`</span>
+<span class="hljs-comment"># or `print(sch.mod.script())`</span>
+<span class="hljs-comment"># to show the current program at any time during the transformation.</span>
+
+<span class="hljs-comment"># Step 1. Get blocks</span>
+Y = sch.get_sblock(<span class="hljs-string">&quot;Y&quot;</span>, func_name=<span class="hljs-string">&quot;bmm_relu&quot;</span>)
+...
+
+<span class="hljs-comment"># Step 2. Get loops</span>
+b, i, j, k = sch.get_loops(Y)
+...
+
+<span class="hljs-comment"># Step 3. Organize the loops</span>
+k0, k1 = sch.split(k, ...)
+sch.reorder(...)
+sch.compute_at/reverse_compute_at(...)
+...
+
+<span class="hljs-comment"># Step 4. decompose reduction</span>
+Y_init = sch.decompose_reduction(Y, ...)
+...
+
+<span class="hljs-comment"># Step 5. vectorize / parallel / unroll</span>
+sch.vectorize(...)
+sch.parallel(...)
+sch.unroll(...)
+...
+
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p><strong>可选结构等价性校验</strong>：</p>
+<pre><code class="hljs language-python">tvm.ir.assert_structural_equal(sch.mod, TargetModule)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Pass&quot;</span>)
+</code></pre>
+<h4>逆向拆解 <code>TargetModule</code>：从 AST 结构反推调度序列</h4>
+<p>要让变换结果严格匹配 <code>TargetModule</code>，最系统的方法是先对比<strong>变换前后的循环树拓扑结构</strong>：</p>
+<pre><code class="hljs language-text">[变换前：MyBmmRelu]                          [变换后：TargetModule]
+├── for n (16) [serial]                      └── for i0 (16) [parallel]            &lt;-- b 并行化
+│   └── for i (128) [serial]                     └── for i1 (128) [serial]         &lt;-- i 保持串行
+│       └── for j (128) [serial]                     └── for i2_0 (16) [serial]    &lt;-- j 拆分 128 = 16×8
+│           └── for k (128) [serial]                     ├── for ax0_init (8) [vectorized]
+│               └── sblock(&quot;Y&quot;) [init+update]            │   └── sblock(&quot;Y_init&quot;)   &lt;-- decompose_reduction
+└── for n (16) [serial]                                  ├── for ax1_0 (32) [serial] &lt;-- k 拆分 128 = 32×4
+    └── for i (128) [serial]                             │   └── for ax1_1 (4) [unroll]
+        └── for j (128) [serial]                         │       └── for ax0 (8) [serial]
+            └── sblock(&quot;C&quot;)                              │           └── sblock(&quot;Y_update&quot;)
+                                                         └── for i2_1 (8) [vectorized]
+                                                             └── sblock(&quot;C&quot;)        &lt;-- 算子融合入 i2_0
+</code></pre>
+<p>从右图可以精确读出全部 5 项结构决策：</p>
+<ol>
+<li><strong>维数拆分因子</strong>：
+<ul>
+<li><code>j</code> 轴：$128 = 16 \times 8 \implies$ <code>j0, j1 = sch.split(j, factors=[None, 8])</code>（<code>j0</code> 范围 <code>16</code>，<code>j1</code> 范围 <code>8</code>）；</li>
+<li><code>k</code> 轴：$128 = 32 \times 4 \implies$ <code>k0, k1 = sch.split(k, factors=[None, 4])</code>（<code>k0</code> 范围 <code>32</code>，<code>k1</code> 范围 <code>4</code>）。</li>
+</ul>
+</li>
+<li><strong>循环重排（<code>reorder</code>）</strong>：
+在 <code>Y</code> 块中，把 <code>j1</code>（范围 <code>8</code>）下沉至 <code>k0, k1</code> 内部，顺序变为 <code>(b, i, j0, k0, k1, j1)</code>。</li>
+<li><strong>生产者-消费者融合（<code>reverse_compute_at</code> 或 <code>compute_at</code>）</strong>：
+<code>C</code> 块与 <code>Y</code> 块共享外层三循环 <code>(b, i, j0)</code>。因为 <code>Y</code> 的全部归约轴 <code>(k0, k1)</code> 均位于 <code>j0</code> 内部，每完成一次 <code>j0</code> 迭代，<code>Y[b, i, j0*8 : j0*8+8]</code> 这 8 个元素的归约结果就已完全就绪——因此 <code>sch.reverse_compute_at(C, j0)</code> 在语义上完全合法，并自动在 <code>j0</code> 内为 <code>C</code> 生成一个长度为 <code>8</code> 的空间内循环。</li>
+<li><strong>归约分解（<code>decompose_reduction</code>）</strong>：
+调用 <code>Y_init = sch.decompose_reduction(Y, k0)</code>，指定归约分界循环为最外层归约轴 <code>k0</code>。调度器会自动把 <code>Y</code> 的 <code>T.init()</code> 提取到 <code>k0</code> 之前、仍然位于 <code>j0</code> 内部，并为其复制 <code>k0</code> 之下的空间循环 <code>j1</code>（长度 <code>8</code>），生成 <code>sblock(&quot;Y_init&quot;)</code> 与 <code>sblock(&quot;Y_update&quot;)</code> 两个独立块。</li>
+<li><strong>循环标注（<code>parallel</code> / <code>unroll</code> / <code>vectorize</code>）</strong>：
+<ul>
+<li>外层批维 <code>b</code> $\to$ <code>sch.parallel(b)</code>；</li>
+<li><code>Y_init</code> 的最内层循环（长度 <code>8</code>）$\to$ <code>sch.vectorize(...)</code>；</li>
+<li><code>Y_update</code> 的内层归约分块 <code>k1</code>（长度 <code>4</code>）$\to$ <code>sch.unroll(k1)</code>（<strong>特别注意</strong>：<code>TargetModule</code> 中 <code>Y_update</code> 的最内层 <code>ax0</code> 保持 <code>T.serial(8)</code>，并未调用 <code>vectorize</code>！）；</li>
+<li><code>C</code> 的最内层循环（长度 <code>8</code>）$\to$ <code>sch.vectorize(...)</code>。</li>
+</ul>
+</li>
+</ol>
+<div class="callout"><p><strong>为什么这一组变换能带来数量级的性能提升？——CPU 硬件微架构剖析</strong></p>
+<ol>
+<li><strong>消除 <code>B</code> 矩阵的大跨步访存（Stride-128 $\to$ Stride-1）</strong>：
+在原始 <code>(n, i, j, k)</code> 顺序下，最内层 <code>k</code> 每递增 1，<code>B[n, k, j]</code> 的地址跳跃 $128 \times 4 = 512\text{ B}$（跨越 8 条 64-byte Cache Line），导致严重的 L1 Cache 缺失与硬件预取失效。经过 <code>reorder(b, i, j0, k0, k1, j1)</code> 后，最内层 <code>j1</code> 递增 1 时：
+<ul>
+<li><code>A[n, i, k]</code> 与 <code>j1</code> 无关，为<strong>循环不变量</strong>（加载一次广播复用 8 次）；</li>
+<li><code>B[n, k, j0*8 + j1]</code> 步长为 <strong>1 个 <code>float32</code>（4 字节连续访存）</strong>，8 个连续元素恰好占 32 字节（半条 Cache Line / 1 个 256-bit AVX2 向量寄存器）；</li>
+<li><code>Y[n, i, j0*8 + j1]</code> 同样连续访存，并在整个 <code>k</code> 归约期间反复命中 L1 缓存或直接驻留寄存器。</li>
+</ul>
+</li>
+<li><strong>算子融合把中间缓冲活跃工作集压缩 $32{,}768\times$</strong>：
+变换前，必须先算完整个 <code>Y</code>（$16 \times 128 \times 128 \times 4\text{ B} = 1\text{ MiB}$，远超单核 L1D 缓存 32–48 KiB），全部写回 L2/L3 后再重新读出算 ReLU。融合到 <code>j0</code> 后，每次只计算 <strong>8 个 <code>float32</code> = 32 字节</strong>的 <code>Y</code> 瓦片，立即向量化执行 ReLU 写入 <code>C</code>，彻底消除中间结果的内存往返带宽浪费。</li>
+<li><strong>归约分解与循环展开释放流水线吞吐</strong>：
+<code>decompose_reduction</code> 将原本每次内层循环都要判断的 <code>if k == 0</code> 移出热循环，并使 <code>Y_init</code> 能用单条 256-bit SIMD 指令完成 8 元素清零；<code>T.unroll(4)</code> 在 <code>k1</code> 维展开 4 步，既减少循环分支指令，又让 LLVM 能在 4 次独立的 <code>A</code> 广播 + <code>B</code> 向量加载 + FMA 累加之间进行指令调度，有效隐藏现代 CPU 4–5 周期的 FMA 延迟。</li>
+<li><strong>零冲突线程并行</strong>：
+<code>T.parallel(16)</code> 将 16 个完全独立的 batch 分发给多个 CPU 核心，零同步、零伪共享（每个 batch 占据 $64\text{ KiB}$，严格按 64-byte Cache Line 对齐）。</li>
+</ol>
+</div>
+<details class="problem-details"><summary>参考解答与逐行解析（子任务 3.2：严格通过 assert_structural_equal 的两种等价方案）</summary><div class="details-body"><h4>方案 A：遵循题目五步提示（从 <code>Y</code> 出发 + <code>reverse_compute_at</code>）</h4>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyBmmRelu)
+
+<span class="hljs-comment"># Step 1. Get blocks</span>
+Y = sch.get_sblock(<span class="hljs-string">&quot;Y&quot;</span>, func_name=<span class="hljs-string">&quot;bmm_relu&quot;</span>)
+C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, func_name=<span class="hljs-string">&quot;bmm_relu&quot;</span>)
+
+<span class="hljs-comment"># Step 2. Get loops</span>
+b, i, j, k = sch.get_loops(Y)
+
+<span class="hljs-comment"># Step 3. Organize the loops</span>
+j0, j1 = sch.split(j, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">8</span>])
+k0, k1 = sch.split(k, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">4</span>])
+sch.reorder(b, i, j0, k0, k1, j1)
+sch.reverse_compute_at(C, j0)
+
+<span class="hljs-comment"># Step 4. decompose reduction</span>
+Y_init = sch.decompose_reduction(Y, k0)
+
+<span class="hljs-comment"># Step 5. vectorize / parallel / unroll</span>
+_, _, _, j1_init = sch.get_loops(Y_init)
+_, _, _, c_j1 = sch.get_loops(C)
+sch.parallel(b)
+sch.vectorize(j1_init)
+sch.unroll(k1)
+sch.vectorize(c_j1)
+
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+
+<span class="hljs-comment"># 结构等价性校验</span>
+tvm.ir.assert_structural_equal(sch.mod, TargetModule)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Pass&quot;</span>)
+</code></pre>
+<p><strong>逐步 AST 演化验证</strong>：</p>
+<ul>
+<li><strong>Step 3 后</strong>：<code>Y</code> 的外层循环为 <code>(b:16, i:128, j0:16)</code>，内层归约循环为 <code>(k0:32, k1:4, j1:8)</code>；<code>reverse_compute_at(C, j0)</code> 将 <code>C</code> 移至 <code>j0</code> 末尾，并为其生成新的长度 8 的内循环（<code>sch.get_loops(C)</code> 返回长度为 4 的元组，末尾即该内循环 <code>c_j1</code>）。</li>
+<li><strong>Step 4 后</strong>：<code>sch.decompose_reduction(Y, k0)</code> 在 <code>k0</code> 之前插入 <code>Y_init</code> 及其空间内循环 <code>j1_init</code>（长度 8），<code>Y</code> 原位变为 <code>Y_update</code>（保留 <code>k0, k1, j1</code>）。</li>
+<li><strong>Step 5 后</strong>：<code>b</code> 标记 <code>parallel</code>，<code>j1_init</code> 标记 <code>vectorized</code>，<code>k1</code> 标记 <code>unroll</code>，<code>j1</code> 保持 <code>serial</code>，<code>c_j1</code> 标记 <code>vectorized</code>——与 <code>TargetModule</code> 在每个节点、循环范围、标注类型、缓冲区读写区域与表达式树上<strong>100% 结构同构</strong>！</li>
+</ul>
+<hr>
+<h4>方案 B：从消费者 <code>C</code> 出发 + <code>compute_at</code>（还原 <code>TargetModule</code> 的原始变量命名）</h4>
+<p>如果你仔细观察 <code>TargetModule</code> 中的循环变量名——<code>i0, i1, i2_0, i2_1</code> 与 <code>ax0_init, ax1_0, ax1_1, ax0</code>——会发现这正是从 <code>C</code> 出发、使用 <code>compute_at(Y, i2_0)</code> 自动命名生成的！写法同样简洁：</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyBmmRelu)
+
+Y = sch.get_sblock(<span class="hljs-string">&quot;Y&quot;</span>, func_name=<span class="hljs-string">&quot;bmm_relu&quot;</span>)
+C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, func_name=<span class="hljs-string">&quot;bmm_relu&quot;</span>)
+
+<span class="hljs-comment"># 从 C 的循环出发拆分 j 维，并把 Y 拉入 i2_0 内</span>
+i0, i1, i2 = sch.get_loops(C)
+i2_0, i2_1 = sch.split(i2, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">8</span>])
+sch.compute_at(Y, i2_0)
+
+<span class="hljs-comment"># 取出 Y 在 i2_0 内部生成的两个循环：ax0 (j 的 8 瓦片), ax1 (k 的 128 归约)</span>
+_, _, _, ax0, ax1 = sch.get_loops(Y)
+ax1_0, ax1_1 = sch.split(ax1, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">4</span>])
+sch.reorder(ax1_0, ax1_1, ax0)
+
+<span class="hljs-comment"># 归约分解与循环标注</span>
+Y_init = sch.decompose_reduction(Y, ax1_0)
+_, _, _, ax0_init = sch.get_loops(Y_init)
+
+sch.parallel(i0)
+sch.vectorize(ax0_init)
+sch.unroll(ax1_1)
+sch.vectorize(i2_1)
+
+tvm.ir.assert_structural_equal(sch.mod, TargetModule)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Pass&quot;</span>)
+</code></pre>
+<p><strong>关键洞见</strong>：<code>tvm.ir.assert_structural_equal</code> 执行的是 AST 级别的 $\alpha$-等价比较（忽略绑定变量名差异，严格校验循环树结构、迭代范围、块读写语义、表达式与标注种类）。因此<strong>方案 A 与方案 B 均能严格通过 <code>assert_structural_equal</code></strong>，理解这两条对偶路径有助于在面对复杂多算子图时灵活选择 <code>compute_at</code>（消费者驱动）或 <code>reverse_compute_at</code>（生产者驱动）。</p>
+</div></details>
+<hr>
+<h3 id="构建与性能评测">构建与性能评测</h3>
+<p>最后，将原始模块 <code>MyBmmRelu</code> 与变换后的模块 <code>sch.mod</code> 分别编译到 LLVM 后端，并使用 TVM 内置的 <code>time_evaluator</code>（自动执行预热并多轮统计以剔除冷启动抖动）对比端到端执行耗时：</p>
+<pre><code class="hljs language-python">before_rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyBmmRelu, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+after_rt_lib = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+b_tvm = tvm.runtime.tensor(np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+c_tvm = tvm.runtime.tensor(np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+after_rt_lib[<span class="hljs-string">&quot;bmm_relu&quot;</span>](a_tvm, b_tvm, c_tvm)
+before_timer = before_rt_lib.mod.time_evaluator(<span class="hljs-string">&quot;bmm_relu&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Before transformation:&quot;</span>)
+<span class="hljs-built_in">print</span>(before_timer(a_tvm, b_tvm, c_tvm))
+
+f_timer = after_rt_lib.mod.time_evaluator(<span class="hljs-string">&quot;bmm_relu&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;After transformation:&quot;</span>)
+<span class="hljs-built_in">print</span>(f_timer(a_tvm, b_tvm, c_tvm))
+</code></pre>
+<div class="callout"><p><strong>性能量级与计算量核算</strong></p>
+<p>本次 <code>bmm_relu</code> 的浮点乘加总计算量为：
+\[\text{FLOPs} = 2 \times 16 \times 128 \times 128 \times 128 = 67{,}108{,}864 \approx 67.1\text{ MFLOPs}\]
+在常见多核 x86/ARM CPU 上，原始单线程未优化版本因 <code>B</code> 跨步访存与无 SIMD 往往耗时数毫秒至十余毫秒（约 5–15 GFLOP/s 以下）；应用上述变换后通常可获得 <strong>10$\times$–40$\times$ 以上加速</strong>（耗时降至亚毫秒级）。</p>
+</div>
+<details class="problem-details"><summary>深度推导与自测思考题：为什么 TargetModule 中 ax0 仍是 T.serial(8)？若继续优化还能做什么？</summary><div class="details-body"><p><strong>问题 1</strong>：在 <code>TargetModule</code> 中，<code>Y_init</code> 和 <code>C</code> 的长度 8 内循环都显式标注了 <code>T.vectorized(8)</code>，为何 <code>Y_update</code> 的最内层 <code>for ax0 in T.serial(8):</code> 却是 <code>serial</code>？如果给它也加上 <code>sch.vectorize(j1)</code> 会怎样？</p>
+<p><strong>解答</strong>：</p>
+<ul>
+<li><code>TargetModule</code> 只是教学中给定的一个特定目标模板，并非该硬件上的理论最优解。</li>
+<li>对 <code>Y_update</code> 的 <code>j1</code>（即 <code>ax0</code>）而言，由于 <code>A[n, i, k]</code> 与 <code>j1</code> 无关、<code>B[n, k, j0*8 + j1]</code> 和 <code>Y[n, i, j0*8 + j1]</code> 均按 <code>j1</code> 连续寻址且无循环携带依赖，<strong>显式调用 <code>sch.vectorize(j1)</code> 完全合法</strong>，且能把内层 8 次标量乘加直接降低为一条 <code>&lt;8 x float&gt;</code> 的 SIMD 广播乘加（如 x86 AVX2 <code>vbroadcastss</code> + <code>vfmadd231ps</code>），不再依赖 LLVM 自动向量化器（Auto-Vectorizer）的启发式判断，实测往往还能进一步提速。</li>
+</ul>
+<p><strong>问题 2</strong>：当前调度仅在 <code>j</code> 维做了 <code>16 × 8</code> 的一维分块（每个输出瓦片为 $1 \times 8$），若想进一步提高计算访存比（Arithmetic Intensity），还能从哪些维度改进？</p>
+<p><strong>解答</strong>：</p>
+<ol>
+<li><strong>二维寄存器微核分块（Register Blocking on <code>i</code> × <code>j</code>）</strong>：
+目前每计算 $1 \times 8$ 的输出瓦片，每步 <code>k</code> 需加载 $1$ 个 <code>A</code> 元素和 $8$ 个 <code>B</code> 元素（共 9 次标量加载、8 次 FMA，比例约 $0.89$ FMA/load）。若将 <code>i</code> 维也拆分为 <code>i0, i1</code>（例如 $i_1 = 4$ 或 $6$），令内层维护 $4 \times 8$ 或 $6 \times 16$ 的累加器寄存器瓦片，每步 <code>k</code> 加载 $4$ 个 <code>A</code> 元素和 $8$ 个 <code>B</code> 元素即可完成 $4 \times 8 = 32$ 次 FMA（比例升至 $2.67$ FMA/load，算术强度提升 $3\times$！）。</li>
+<li><strong>输入矩阵打包（Data Packing / <code>cache_read</code>）</strong>：
+对于更大的矩阵（例如 $M, N, K \ge 512$），可通过 <code>sch.cache_read</code> + <code>transform_layout</code> 将 <code>B</code> 预先重排为 <code>[N, K, j0, j1]</code> 分块连续布局，彻底消除 TLB 缺失和 Cache Set 冲突。</li>
+<li><strong>缩减中间缓冲 <code>Y</code> 的物理内存占用</strong>：
+融合进 <code>j0</code> 后，实际上 <code>Y</code> 在任意时刻仅需 8 个 <code>float32</code> 的活跃存储，但当前 <code>Y = T.alloc_buffer([16, 128, 128])</code> 仍在函数入口分配了完整 $1\text{ MiB}$ 空间；后续结合 <code>sch.compute_inline</code> 或存储折叠（<code>storage_flatten</code> / 局部缓冲 <code>cache_write</code> 下沉至 <code>j0</code> 内）可将 <code>Y</code> 的实际分配缩减到局部寄存器/栈上的 32 字节。</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../tensor-case-study/"><span class="pager-dir">← 上一章 (Ch 2.2)</span><span class="pager-title">TensorIR 变换与实战案例</span></a>
+        <a class="pager-card next" href="../end-to-end/"><span class="pager-dir">下一章 (Ch 3.1) →</span><span class="pager-title">端到端模型执行（Relax）</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#第一节如何编写-tensorir">第一节：如何编写 TensorIR</a></li><li class="toc-h3"><a href="#示例逐元素加法">示例：逐元素加法</a></li><li class="toc-h3"><a href="#练习-1广播加法broadcast-add">练习 1：广播加法（Broadcast Add）</a></li><li class="toc-h3"><a href="#练习-2二维卷积2d-convolution">练习 2：二维卷积（2D Convolution）</a></li><li class="toc-h2"><a href="#第二节如何变换-tensorir">第二节：如何变换 TensorIR</a></li><li class="toc-h3"><a href="#parallelvectorize-与-unroll">parallel、vectorize 与 unroll</a></li><li class="toc-h3"><a href="#练习-3变换批量矩阵乘法程序">练习 3：变换批量矩阵乘法程序</a></li><li class="toc-h3"><a href="#构建与性能评测">构建与性能评测</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

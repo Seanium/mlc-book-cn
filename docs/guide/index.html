@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MLC：机器学习编译（Machine Learning Compilation 中文双版本） · 交互精学版 · MLC Book</title>
+  <meta name="description" content="陈天奇团队经典开源课程全章逐页精译 + TensorIR / Relax / MetaSchedule 交互精学实验室" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="./index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./index.html" class="active">交互精学版</a>
+        <a href="../index.html" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link active" href="./index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="./introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="./tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="./tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="./tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="./end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="./e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="./auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="./integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="./gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="./gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="./graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Part 0 · 交互精学版</div>
+        <h1 class="chapter-title">MLC：机器学习编译（Machine Learning Compilation 中文双版本）</h1>
+        <p class="chapter-subtitle">陈天奇团队经典开源课程全章逐页精译 + TensorIR / Relax / MetaSchedule 交互精学实验室</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../index.html">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>将前沿 AI 模型高效部署到异构硬件与多样化生产环境，本质上要破解 <strong>$M$ 种模型架构 × $H$ 种硬件后端</strong> 的组合爆炸难题。面对最小化运行时依赖、扩展模型算子覆盖面、压榨新兴硬件原语算力、压低内存占用与向大规模集群扩展等多重工程目标，单纯依靠手工编写算子库已难以为继。<strong>机器学习编译（Machine Learning Compilation，MLC）</strong> 通过融合<strong>分层编程抽象（IR）</strong>、<strong>学习驱动的自动程序搜索</strong>、<strong>编译期图/循环优化</strong>与<strong>轻量级算子库运行时</strong>，在开发灵活度与硬件极限性能之间架起了系统化桥梁。</p>
+<p>本「交互精学版」对应 <a href="https://mlc.ai/summer22">MLC 公开课（MLC Course）</a> 完整体系，在零遗漏覆盖原版全部 7 大主题（共 11 篇正课与实践专题）的基础上，为每一章补充了硬件微架构映射分析、公式推导展开与交互实验模块。在正式进入第 1 章之前，我们先通过端到端编译栈全景与 TensorIR 交互实验室，建立对 MLC 核心工作流的直觉认知。</p>
+<h2 id="端到端-mlc-编译栈全景">端到端 MLC 编译栈全景</h2>
+<p>现代机器学习编译器（以 TVM Unity / Relax + TensorIR 为代表）的核心设计哲学在于<strong>分层解耦、跨层协同</strong>：高层负责跨算子的张量流与内存生命周期规划，底层负责单算子在多级存储与并行单元上的精确调度，同时允许无缝回退至高度优化的硬件厂商算子库（如 cuBLAS、CUTLASS、oneDNN）。</p>
+<pre><code class="hljs language-text">  上游 ML 框架 (PyTorch FX / ONNX / TensorFlow)
+                       │  前端图捕获 &amp; BlockBuilder 转换 (Ch 5)
+                       ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │  L1: 计算图层 — Relax IRModule &amp; DataflowBlock (Ch 3 / Ch 7)  │
+ │      • 显式数据流依赖、纯函数块 (DataflowBlock)               │
+ │      • 模式匹配算子融合、常量折叠、死代码消除、内存复用规划      │
+ └──────────────┬──────────────────────────────┬───────────────┘
+                │ call_tir (Lowering)          │ call_dps_packed
+                ▼                              ▼
+ ┌─────────────────────────────────┐  ┌────────────────────────┐
+ │  L2: 张量程序层 — TensorIR       │  │  外部优化算子库运行时   │
+ │      (Ch 2 / Ch 4 / Ch 6)       │  │  cuBLAS / CUTLASS /    │
+ │  • Block / 空间轴 S / 规约轴 R   │  │  cuDNN / MKL / Packed  │
+ │  • 等价循环调度 (Schedule)       │  └───────────┬────────────┘
+ │  • MetaSchedule 随机搜索+代价模型 │              │
+ └──────────────┬──────────────────┘              │
+                │ LLVM / NVPTX / SPIR-V / C 代码生成
+                ▼                                 ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │  L3: 目标硬件与轻量运行时 (CPU AVX/NEON · GPU SIMT/TC · NPU) │
+ └─────────────────────────────────────────────────────────────┘
+</code></pre>
+<p>下表系统对比了 MLC 编译栈中三个核心抽象层的表示实体、优化粒度与关键原语：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">编译层级</th>
+<th style="text-align:left">核心表示（IR / 实体）</th>
+<th style="text-align:left">关注的核心问题</th>
+<th style="text-align:left">典型优化变换与原语</th>
+<th style="text-align:left">对应课程章节</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>高层：计算图（Computational Graph / Relax）</strong></td>
+<td style="text-align:left"><code>IRModule</code>、<code>R.Function</code>、<code>R.dataflow()</code>（<code>DataflowBlock</code>）、<code>R.call_tir</code>、<code>R.call_dps_packed</code></td>
+<td style="text-align:left">算子间拓扑依赖、张量内存生命周期与复用、算子级融合边界、前端模型导入与外部库混合调度</td>
+<td style="text-align:left">子图模式匹配（Pattern Matching）、算子融合（Operator Fusion）、死代码消除（DCE）、常量折叠、权重预打包</td>
+<td style="text-align:left"><a href="./introduction/">Ch 1</a>、<a href="./end-to-end/">Ch 3.1</a>、<a href="./e2e-assignment/">Ch 3.2</a>、<a href="./integration/">Ch 5</a>、<a href="./graph-optimization/">Ch 7</a></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>中层：张量程序（TensorIR）</strong></td>
+<td style="text-align:left"><code>T.prim_func</code>、<code>T.block</code>、空间迭代轴 <code>S</code>、规约迭代轴 <code>R</code>、显式读写区（<code>reads</code>/<code>writes</code>）、<code>Schedule</code> 与 <code>Trace</code></td>
+<td style="text-align:left">单算子及融合算子内部的循环遍历顺序、Cache 局部性、SIMD 向量化、线程块/线程映射、片上内存复用与自动搜索空间构建</td>
+<td style="text-align:left"><code>split</code>、<code>fuse</code>、<code>reorder</code>、<code>decompose_reduction</code>、<code>compute_at</code>、<code>cache_read</code>/<code>cache_write</code>、<code>parallel</code>、<code>vectorize</code>、<code>bind</code>、<code>tensorize</code>、MetaSchedule 随机采样</td>
+<td style="text-align:left"><a href="./tensor-program/">Ch 2.1</a>、<a href="./tensor-case-study/">Ch 2.2</a>、<a href="./tensorir-exercises/">Ch 2.3</a>、<a href="./auto-program-optimization/">Ch 4</a>、<a href="./gpu-part1/">Ch 6.1</a>、<a href="./gpu-part2/">Ch 6.2</a></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>底层：目标硬件与运行时（Target Hardware &amp; Runtime）</strong></td>
+<td style="text-align:left">LLVM IR、PTX / CUDA C、Metal / Vulkan、TVM PackedFunc 运行时、硬件微架构指令集</td>
+<td style="text-align:left">指令级并行、寄存器分配与溢出控制、L1/L2/Shared Memory 带宽饱和、Tensor Core 矩阵指令发射、极简跨平台部署体积</td>
+<td style="text-align:left">向量化指令（AVX2/AVX-512/NEON）、GPU Warp/CTA 协同搬运（Cooperative Fetching）、MMA/WMMA 张量核心指令、最小运行时封装</td>
+<td style="text-align:left"><a href="./end-to-end/">Ch 3.1</a>、<a href="./gpu-part1/">Ch 6.1</a>、<a href="./gpu-part2/">Ch 6.2</a></td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>核心工程洞见</strong>：传统深度学习框架往往将“计算图表示”与“底层算子实现”割裂在两个完全不同的技术栈中（例如 Python 图框架 + 手写 C++/CUDA 内核），导致跨算子边界的优化难以穿透。MLC 将 <strong>Relax 计算图函数</strong>、<strong>TensorIR 元张量函数</strong>与<strong>外部库调用</strong>统一容纳在同一个 <code>IRModule</code> 中，使得编译器可以以统一的 IR 变换 Pass 贯通整个编译栈。</p>
+</div>
+<h2 id="交互预演tensorir-等价变换如何带来-30-提速">交互预演：TensorIR 等价变换如何带来 30× 提速？</h2>
+<p>在机器学习编译中，一个最令人着迷的现象是：<strong>数学语义完全等价的同一个矩阵乘法，仅通过改变循环嵌套结构、数据访问步长与硬件执行映射，就能在不改动任何算法逻辑的前提下实现数十倍乃至上百倍的加速。</strong></p>
+<p>下方交互实验室预演了第 2 章中经典矩阵乘 $C[i, j] = \sum_{k=0}^{N-1} A[i, k] \cdot B[k, j]$ 在 TensorIR <code>Schedule</code> 驱动下的四阶演进过程。请依次点击四个步骤，观察每一步施加的变换原语、生成的循环结构与延迟变化：</p>
+<div data-widget="mlc-schedule-sim"></div>
+<p>这四步变换背后对应的底层硬件微架构机制如下：</p>
+<ol>
+<li><strong>朴素三层循环 <code>(i, j, k)</code></strong>：内层循环沿规约轴 <code>k</code> 推进。对于行主序（Row-Major）存储的矩阵 $B$，访问 $B[k, j]$ 时每步地址跳跃 $N \times 4\text{ bytes}$。当 $N=128$ 时步长为 $512\text{ B}$（8 条缓存行），每次访存几乎必然触发 L1 Cache Miss，且单条标量乘加无法利用 SIMD 流水线。</li>
+<li><strong><code>split</code> + <code>reorder</code> 循环分块重排</strong>：将空间轴 <code>j</code> 拆分为 <code>(j0, j1)</code>（其中内块长度 $j_1 \in [0, 8)$），并把 <code>j1</code> 重排至规约轴 <code>k</code> 内部。此时最内层循环访问 $B[k, j_0 \cdot 8 + j_1]$ 的内存步长降至 <strong>连续 4 字节</strong>，一次 64 字节 Cache Line 加载即可喂满 16 个 <code>float32</code> 元素，大幅提升空间局部性，同时标量 $A[i, k]$ 在内层 8 次迭代中被直接驻留在寄存器中复用。</li>
+<li><strong><code>decompose_reduction</code> 初始化与累加分离</strong>：将原先耦合在同一个 Block 内的 <code>C[i, j] = 0</code> 初始化分支与 <code>C[i, j] += ...</code> 规约累加拆成两个独立 Block，消除内层循环中的条件判断开销，为向量化与线程并行扫清数据依赖障碍。</li>
+<li><strong><code>parallel</code> + <code>vectorize</code> 并行与 SIMD 映射</strong>：外层空间轴 <code>i</code> 各行之间无写冲突，通过 <code>sch.parallel(i)</code> 分发至多核 CPU 线程池；最内层长度为 8 的连续轴 <code>j1</code> 通过 <code>sch.vectorize(j1)</code> 映射为 256-bit AVX2（或双 128-bit NEON）单指令多数据（SIMD）FMA 指令，在寄存器级并行完成 8 路乘加。</li>
+</ol>
+<details class="problem-details"><summary>深度推导：为什么组合部署必须依赖多层 IR？与矩阵乘 Cache Line 步长定量分析</summary><div class="details-body"><p><strong>思考问题 1：从工程复杂度角度，为什么不直接为所有模型和硬件手写内核？</strong></p>
+<p>假设生产环境中有 $M$ 种神经网络算子/融合模式（如 Conv+Bias+ReLU、LayerNorm+Linear、FlashAttention 变体等）以及 $H$ 种目标硬件架构（x86 AVX-512、ARM NEON、NVIDIA Ampere/Hopper/Blackwell、Apple Metal、专用 NPU 等）：</p>
+<ul>
+<li><strong>端到端手写方案</strong>的工程维护复杂度为 $\mathcal{O}(M \times H)$，且每次新增算子融合组合或新一代硬件原语时，都必须重写全部组合。</li>
+<li><strong>分层 IR 编译方案</strong>引入中间表示（Relax + TensorIR）作为“窄腰（Narrow Waist）”，将复杂度解耦为 <strong>前端导入 $\mathcal{O}(M)$ + 后端代码生成 $\mathcal{O}(H)$</strong>，即总复杂度降至 $\mathcal{O}(M + H)$，同时允许通过自动搜索（MetaSchedule）将硬件微架构参数（分块大小、共享内存容量、向量宽度）自动适配到目标设备上。</li>
+</ul>
+<p><strong>思考问题 2：定量计算 <code>split + reorder</code> 对矩阵 $B$ 缓存行命中率的改变</strong></p>
+<p>以行主序 <code>float32</code>（每元素 $4\text{ B}$）、典型 CPU L1 Data Cache Line 大小 $L = 64\text{ B}$（可容纳 $16$ 个 <code>float32</code>）、矩阵尺寸 $N = 128$ 为例：</p>
+<ul>
+<li><strong>变换前 <code>(i, j, k)</code></strong>：最内层 <code>k</code> 每递增 $1$，$B[k, j]$ 的字节偏移增量 $\Delta \text{addr} = N \times 4 = 512\text{ B} = 8 L$。连续两次访问必然落在不同的缓存行中，若 L1 容量无法同时容纳整个 $B$ 矩阵（$128 \times 128 \times 4\text{ B} = 64\text{ KB}$，超过常见 32–48 KB L1D 容量），则在遍历 <code>k</code> 的过程中发生严重容量冲突，缓存行有效利用率仅 $4 / 64 = 6.25\%$。</li>
+<li><strong>变换后 <code>(i, j0, k, j1)</code>（$j_1 \in [0, 8)$）</strong>：最内层 <code>j1</code> 每递增 $1$，$B[k, j_0 \cdot 8 + j_1]$ 的字节偏移增量 $\Delta \text{addr} = 4\text{ B}$。这 8 个连续元素占用 $32\text{ B}$，仅跨越最多 <strong>1 条缓存行</strong>（缓存行前半或后半），空间局部性提升 <strong>8 倍</strong>；同时内层循环的 $A[i, k]$ 被循环不变量外提至标量寄存器，访存次数同样降低 <strong>8 倍</strong>。</li>
+</ul>
+</div></details>
+<h2 id="全书-11-篇课程与实战学习路线图">全书 11 篇课程与实战学习路线图</h2>
+<p>全书共涵盖 7 章正课、2 篇专项习题/实战作业与 2 篇 GPU 硬件深度专题（合计 <strong>11 篇内容</strong>），按照从单算子抽象、整图端到端执行、自动调优搜索到硬件后端加速与全图优化的递进顺序编排：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">章节</th>
+<th style="text-align:left">所属模块</th>
+<th style="text-align:left">章节标题</th>
+<th style="text-align:left">关键技术原语与核心收获</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Ch 1</strong></td>
+<td style="text-align:left">核心抽象与 TensorIR</td>
+<td style="text-align:left"><a href="./introduction/">第 1 章：机器学习编译导论与核心抽象</a></td>
+<td style="text-align:left">理解 MLC 为什么需要区分开发期与部署期；掌握张量函数、计算图、IRModule 与程序变换四大基本要素</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 2.1</strong></td>
+<td style="text-align:left">核心抽象与 TensorIR</td>
+<td style="text-align:left"><a href="./tensor-program/">第 2 章（上）：张量程序抽象（TensorIR）基础概念</a></td>
+<td style="text-align:left">深入解剖 TensorIR 的构成：<code>T.prim_func</code>、<code>T.block</code>、空间轴 <code>S</code> 与规约轴 <code>R</code>、显式读写区域与数据块映射</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 2.2</strong></td>
+<td style="text-align:left">核心抽象与 TensorIR</td>
+<td style="text-align:left"><a href="./tensor-case-study/">第 2 章（中）：TensorIR 循环变换、Schedule 与矩阵乘实战剖析</a></td>
+<td style="text-align:left">从零手写 TVMScript 并用 <code>Schedule</code> 逐步加速 <code>mm_relu</code>；吃透 <code>split</code>/<code>reorder</code>/<code>decompose_reduction</code>/<code>compute_at</code>/<code>parallel</code>/<code>vectorize</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 2.3</strong></td>
+<td style="text-align:left">核心抽象与 TensorIR</td>
+<td style="text-align:left"><a href="./tensorir-exercises/">第 2 章（下）：TensorIR 专项习题与完整解答剖析</a></td>
+<td style="text-align:left">通过广播加法、二维卷积（Conv2D）手写 TensorIR 与 Schedule 并行优化习题，检验对迭代轴与读写区域边界的掌控力</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 3.1</strong></td>
+<td style="text-align:left">端到端执行与自动调优</td>
+<td style="text-align:left"><a href="./end-to-end/">第 3 章（上）：端到端模型执行与 Relax IRModule 跨层抽象</a></td>
+<td style="text-align:left">掌握 Relax 计算图表示、纯函数 <code>DataflowBlock</code>、通过 <code>call_tir</code> 调用 TensorIR 以及通过 <code>call_dps_packed</code> 桥接外部算子库</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 3.2</strong></td>
+<td style="text-align:left">端到端执行与自动调优</td>
+<td style="text-align:left"><a href="./e2e-assignment/">第 3 章（下）：端到端模型编译实战作业精解</a></td>
+<td style="text-align:left">亲手编译 FashionMNIST MLP 模型：实现权重常量绑定、将低效算子替换为外部库/手调 TensorIR 并进行端到端性能评测</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 4</strong></td>
+<td style="text-align:left">端到端执行与自动调优</td>
+<td style="text-align:left"><a href="./auto-program-optimization/">第 4 章：自动程序优化——随机调度变换与 MetaSchedule 搜索</a></td>
+<td style="text-align:left">将手工调度升级为随机调度程序（<code>sample_categorical</code>），理解搜索空间、Trace 演化、XGBoost 代价模型与端到端自动调优</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 5</strong></td>
+<td style="text-align:left">框架集成、GPU 与图优化</td>
+<td style="text-align:left"><a href="./integration/">第 5 章：与机器学习框架集成（PyTorch FX / ONNX / 外部算子库）</a></td>
+<td style="text-align:left">学习如何通过 PyTorch FX 追踪捕获前端模型、利用 <code>BlockBuilder</code> 翻译为 Relax IR，并灵活集成外部算子库实现混合执行</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 6.1</strong></td>
+<td style="text-align:left">框架集成、GPU 与图优化</td>
+<td style="text-align:left"><a href="./gpu-part1/">第 6 章（上）：GPU 架构映射、线程绑定与向量化访存</a></td>
+<td style="text-align:left">建立 GPU SIMT 线程层级（Grid / Block / Thread）与 TensorIR <code>bind</code> 的精确映射，实战向量加法、窗口求和与初阶矩阵乘</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 6.2</strong></td>
+<td style="text-align:left">框架集成、GPU 与图优化</td>
+<td style="text-align:left"><a href="./gpu-part2/">第 6 章（下）：Shared Memory 分块、Cooperative Fetching 与张量核心</a></td>
+<td style="text-align:left">掌握 <code>cache_read</code>/<code>cache_write</code>、线程块协作搬运（Cooperative Fetching）、虚拟线程/寄存器分块以及 Tensorize 专用硬件指令映射</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ch 7</strong></td>
+<td style="text-align:left">框架集成、GPU 与图优化</td>
+<td style="text-align:left"><a href="./graph-optimization/">第 7 章：计算图优化——模式匹配、算子融合与内存复用</a></td>
+<td style="text-align:left">在 <code>DataflowBlock</code> 上编写模式匹配与重写 Pass，理解 DAG 算子融合规则、死代码消除（DCE）与编译期内存复用规划</td>
+</tr>
+</tbody>
+</table></div>
+<details class="problem-details"><summary>自测思考题：在端到端模型部署中，什么时候该用 TensorIR 自动编译，什么时候该用外部算子库？</summary><div class="details-body"><p><strong>参考思路与工程权衡</strong>：</p>
+<p>在实际 MLC 系统中，<strong>代码生成（TensorIR + MetaSchedule）与外部厂商算子库（cuBLAS / cuDNN / CUTLASS / oneDNN）并非非此即彼，而是互补共生</strong>：</p>
+<ol>
+<li><strong>优先调用外部算子库（<code>call_dps_packed</code>）的场景</strong>：对于标准形态、大规模计算密集型核心算子（如标准 FP16/BF16 GEMM、标准大尺寸 Conv2D），硬件厂商往往利用未公开微架构指令、汇编级指令排布（SASS 调度）和极致双缓冲流水线压榨出了接近理论峰值的算力。在 Relax 中通过算子卸载（BYOC / Library Dispatch）直接调用它们，可大幅缩短编译调优时间并获得极高基线性能。</li>
+<li><strong>必须依赖 TensorIR 编译生成与融合（<code>call_tir</code>）的场景</strong>：
+<ul>
+<li><strong>长尾与自定义算子</strong>：新兴模型结构（如非标准注意力掩码、自定义量化反量化核、特殊激活函数）在厂商库中并无现成实现。</li>
+<li><strong>跨算子融合（Operator Fusion）</strong>：当多个内存受限（Memory-Bound）算子（例如 <code>BiasAdd + LayerNorm + GELU + ResidualAdd</code> 或 <code>MatMul + Epilogue</code>）串联时，逐个调用外部库会导致中间结果反复写回与读取全局显存（HBM/DRAM）。借助 Relax 图级融合 + TensorIR 联合调度，可将中间结果完全驻留在寄存器或 Shared Memory 中消化，从根源上消除显存带宽瓶颈。</li>
+<li><strong>极致轻量部署与异构边缘硬件</strong>：在移动端、WebGPU 或新兴边缘加速器上，引入庞大第三方算子库会带来不可接受的二进制体积与依赖冲突，此时轻量级 TVM Runtime 配合编译生成的静态内核成为最优解。</li>
+</ul>
+</li>
+</ol>
+<p>这一混合架构思想将在第 3 章（Relax 跨层抽象）与第 5 章（框架与外部库集成）中通过完整代码落地。</p>
+</div></details>
+<p>准备好后，请点击下方进入 <a href="./introduction/">第 1 章：机器学习编译导论与核心抽象</a>，从机器学习编译的第一性原理出发，正式开启学习之旅。</p>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <div></div>
+        <a class="pager-card next" href="./introduction/"><span class="pager-dir">下一章 (Ch 1) →</span><span class="pager-title">机器学习编译导论</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#端到端-mlc-编译栈全景">端到端 MLC 编译栈全景</a></li><li class="toc-h2"><a href="#交互预演tensorir-等价变换如何带来-30-提速">交互预演：TensorIR 等价变换如何带来 30× 提速？</a></li><li class="toc-h2"><a href="#全书-11-篇课程与实战学习路线图">全书 11 篇课程与实战学习路线图</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/widgets.js"></script>
+</body>
+</html>

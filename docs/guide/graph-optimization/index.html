@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 7 章：计算图优化——模式匹配、算子融合与内存复用 · 交互精学版 · MLC Book</title>
+  <meta name="description" content="DataflowBlock、DAG 算子融合规则、死代码消除与全图编译闭环" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../graph-optimization/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link active" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 7 · 交互精学版</div>
+        <h1 class="chapter-title">第 7 章：计算图优化——模式匹配、算子融合与内存复用</h1>
+        <p class="chapter-subtitle">DataflowBlock、DAG 算子融合规则、死代码消除与全图编译闭环</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../graph-optimization/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>前面各章聚焦于单个元张量函数（TensorIR <code>PrimFunc</code>）内部的循环变换、线程映射与访存优化；本章将视野上移至<strong>计算图层（Relax Graph Level）</strong>，系统剖析机器学习编译器如何通过 <strong>AST 访问者模式（Visitor Pattern）</strong>、<code>DataflowBlock</code> 纯度不变量、<strong>子函数分组融合（<code>FuseOps</code>）</strong>以及 <strong>TensorIR 函数合并（<code>FuseTIR</code>）</strong>，将离散的高层算子流逐步降级并融合为高算术强度的底层融合内核。</p>
+<figure class="book-figure"><img src="../../assets/images/mlc-elem-transform.png" alt="以张量函数变换视角看典型的 MLC 流程：从高层计算图变换到元张量函数优化" loading="lazy" /><figcaption>以张量函数变换视角看典型的 MLC 流程：从高层计算图变换到元张量函数优化</figcaption></figure>
+<h2 id="一relax-计算图的-ast-层级与-dataflowblock-纯度保证">一、Relax 计算图的 AST 层级与 <code>DataflowBlock</code> 纯度保证</h2>
+<p>在实施任何计算图优化之前，必须先明确编译器的操作对象：Relax 并非扁平的邻接表，而是采用 <strong>A-Normal Form（ANF）</strong> 风格的嵌套抽象语法树（AST）。以如下最简的乘加模块为例：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T, relax <span class="hljs-keyword">as</span> R
+<span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> relax, topi
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+
+<span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModule</span>:
+<span class="hljs-meta">    @R.function</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">3</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), y: R.Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">3</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        <span class="hljs-keyword">with</span> R.dataflow():
+            lv0 = relax.op.multiply(x, y)
+            gv0 = relax.op.add(lv0, y)
+            R.output(gv0)
+        <span class="hljs-keyword">return</span> gv0
+</code></pre>
+<p>我们可以通过 Python API 逐层拆解 <code>MyModule[&quot;main&quot;]</code> 的内存对象结构：</p>
+<pre><code class="hljs language-python">relax_func = MyModule[<span class="hljs-string">&quot;main&quot;</span>]       <span class="hljs-comment"># relax.expr.Function</span>
+relax_func.params                   <span class="hljs-comment"># [x, y]</span>
+func_body = relax_func.body         <span class="hljs-comment"># relax.expr.SeqExpr</span>
+dataflow_block = func_body.blocks[<span class="hljs-number">0</span>]<span class="hljs-comment"># relax.expr.DataflowBlock</span>
+binding = dataflow_block.bindings[<span class="hljs-number">0</span>]<span class="hljs-comment"># relax.expr.VarBinding(var=lv0, value=relax.Call(...))</span>
+</code></pre>
+<figure class="book-figure"><img src="../../assets/images/relax_func_data_structure.png" alt="Relax 函数内部的 AST 数据结构层级：Function → SeqExpr → DataflowBlock → VarBinding → Call" loading="lazy" /><figcaption>Relax 函数内部的 AST 数据结构层级：Function → SeqExpr → DataflowBlock → VarBinding → Call</figcaption></figure>
+<h3 id="为什么需要-dataflowblock纯度不变量与图变换的合法性前提">为什么需要 <code>DataflowBlock</code>？纯度不变量与图变换的合法性前提</h3>
+<p>在通用编程语言的 IR 中，随意重排、删除或融合两条函数调用语句极易破坏程序语义（例如函数内部存在全局状态修改、原地张量覆写或异常控制流）。Relax 引入 <code>DataflowBlock</code> 的核心目的，就是在<strong>类型与语法层面划定一块严格无副作用的纯数据流子区域（Pure Dataflow Region）</strong>，从而使计算图优化 Pass 无需执行昂贵的跨过程别名分析即可保证变换正确性。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">语义维度</th>
+<th style="text-align:left"><code>DataflowBlock</code>（<code>with R.dataflow():</code>）</th>
+<th style="text-align:left">普通 <code>BindingBlock</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>纯度要求（Purity）</strong></td>
+<td style="text-align:left">块内每条绑定必须为<strong>纯函数操作</strong>（无全局状态读写、无原地覆写 / in-place mutation、无 I/O）</td>
+<td style="text-align:left">允许含副作用的调用（如 <code>R.call_dps_packed</code>、原地更新 KV-Cache、<code>print</code> 等）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>控制流限制</strong></td>
+<td style="text-align:left">块内不允许分支（<code>If</code>）与循环，严格形成单入口单出口的纯 DAG</td>
+<td style="text-align:left">允许分支跳转、嵌套 <code>SeqExpr</code> 与动态控制流</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>变量作用域与逃逸规则</strong></td>
+<td style="text-align:left">内部中间变量为 <code>DataflowVar</code>（如 <code>lv0</code>），<strong>禁止逃逸出当前块</strong>；只有经 <code>R.output(gv0)</code> 显式导出的普通 <code>Var</code> 才能被块外引用</td>
+<td style="text-align:left">所有 <code>Var</code> 均可在后续块或返回值中直接引用</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>支持的合法变换</strong></td>
+<td style="text-align:left">死代码消除（DCE）、公共子表达式消除（CSE）、拓扑重排、算子融合（<code>FuseOps</code> / <code>FuseTIR</code>）</td>
+<td style="text-align:left">必须严格保持原始求值顺序，仅允许保守变换</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>工程核心洞察：<code>DataflowVar</code> 是死代码消除与算子融合的“安全护栏”</strong><br>
+由于编译器在 IR 校验阶段即强制保证 <code>DataflowVar</code>（如 <code>lv0</code>）不能在 <code>DataflowBlock</code> 外部被引用，当我们将 <code>gv0 = add(lv0, y)</code> 重写为 <code>gv0 = ewise_fma(x, y, y)</code> 后，只要在当前 <code>DataflowBlock</code> 局部范围内确认 <code>lv0</code> 的使用计数（use-count）降为 0，且 <code>multiply</code> 属于纯算子，即可在 $O(|V|+|E|)$ 线性时间内安全删除 <code>lv0</code> 的绑定，而无需担心外部代码块或外部指针持有其引用。</p>
+</div>
+<h2 id="二基于访问者模式visitor-pattern的模式匹配与图重写">二、基于访问者模式（Visitor Pattern）的模式匹配与图重写</h2>
+<p>对 Relax AST 执行改写时，直接手写递归不仅繁琐，还容易遗漏变量作用域绑定与结构信息（<code>StructInfo</code>）推导。TVM 提供了 <code>relax.PyExprMutator</code> 基类，内部封装了：</p>
+<ol>
+<li><strong>自动 SSA 绑定环境追踪</strong>：在遍历每个 <code>VarBinding(var, value)</code> 时，自动将 <code>var -&gt; value</code> 存入内部哈希表，供 <code>self.lookup_binding(var)</code> 在 $O(1)$ 时间内反查任意操作数的定义表达式。</li>
+<li><strong>内部 <code>BlockBuilder</code>（<code>self.builder_</code>）</strong>：负责规范化（normalize）新生成的表达式、重新推导 <code>TensorStructInfo</code> 并发射到新的绑定块。</li>
+<li><strong>后序遍历接口（<code>self.visit_expr_post_order(call)</code>）</strong>：先递归改写 <code>call</code> 的所有实参子树，再对当前 <code>call</code> 节点执行模式匹配。</li>
+</ol>
+<p>下面完整展示了将 <code>multiply</code> + <code>add</code> 融合为单个高层算子 <code>relax.ewise_fma</code> 的重写器：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@relax.expr_functor.mutator</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EwiseFMARewriter</span>(relax.PyExprMutator):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">visit_call_</span>(<span class="hljs-params">self, call</span>):
+        call = <span class="hljs-variable language_">self</span>.visit_expr_post_order(call)
+        add_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.add&quot;</span>)
+        multiply_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.multiply&quot;</span>)
+        ewise_fma_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.ewise_fma&quot;</span>)
+
+        <span class="hljs-keyword">if</span> call.op != add_op:
+            <span class="hljs-keyword">return</span> call
+
+        value = <span class="hljs-variable language_">self</span>.lookup_binding(call.args[<span class="hljs-number">0</span>])
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(value, relax.Call) <span class="hljs-keyword">or</span> value.op != multiply_op:
+            <span class="hljs-keyword">return</span> call
+
+        fma_call = relax.Call(
+            ewise_fma_op, [value.args[<span class="hljs-number">0</span>], value.args[<span class="hljs-number">1</span>], call.args[<span class="hljs-number">1</span>]], <span class="hljs-literal">None</span>, <span class="hljs-literal">None</span>
+        )
+        <span class="hljs-keyword">return</span> fma_call
+
+
+updated_fn = EwiseFMARewriter().visit_expr(MyModule[<span class="hljs-string">&quot;main&quot;</span>])
+updated_fn.show()
+</code></pre>
+<h3 id="为什么必须追加-removeallunused">为什么必须追加 <code>remove_all_unused</code>？</h3>
+<p>上述 <code>EwiseFMARewriter</code> 按前向顺序访问 <code>DataflowBlock</code> 中的绑定：</p>
+<ol>
+<li>先访问 <code>lv0 = multiply(x, y)</code>：不匹配 <code>add_op</code>，原样保留并发射到新块。</li>
+<li>再访问 <code>gv0 = add(lv0, y)</code>：匹配成功，通过 <code>lookup_binding(lv0)</code> 找到 <code>multiply(x, y)</code>，将 <code>gv0</code> 的右值改写为 <code>ewise_fma(x, y, y)</code>。</li>
+</ol>
+<p>此时，新生成的 <code>DataflowBlock</code> 中仍残留一条无人使用的死绑定 <code>lv0 = multiply(x, y)</code>。调用 <code>relax.analysis.remove_all_unused(updated_fn)</code> 会从函数返回值与 <code>R.output</code> 出发执行<strong>反向活跃性分析（Backward Liveness Analysis）</strong>，标记所有可达绑定，并清除不可达的纯 <code>DataflowVar</code> 绑定：</p>
+<pre><code class="hljs language-python">relax.analysis.remove_all_unused(updated_fn).show()
+</code></pre>
+<h2 id="三算子融合的硬件收益推导hbm-访存流量与-roofline-算术强度">三、算子融合的硬件收益推导：HBM 访存流量与 Roofline 算术强度</h2>
+<p>从体系结构视角看，算子融合的核心收益并非减少算术指令数（FLOPs 通常完全不变，仅在 FMA 融合时将 <code>MUL</code> + <code>ADD</code> 合并为单条硬件 <code>FFMA</code> 指令），而是<strong>消除中间张量在片外显存/主存（HBM / DRAM）上的“落盘写回 + 重新读取”往返流量</strong>，并减少 Kernel Launch 调度开销。</p>
+<h3 id="推导-1逐元素乘加融合multiply-add-ewisefma">推导 1：逐元素乘加融合（<code>multiply</code> + <code>add</code> → <code>ewise_fma</code>）</h3>
+<p>设张量 $x, y \in \mathbb{R}^{N}$，数据类型为 <code>float32</code>（每元素 $b = 4\text{ B}$），忽略缓存容量的极限大张量场景：</p>
+<ul>
+<li><strong>未融合（2 次独立 Kernel 启动）</strong>：
+<ul>
+<li>Kernel 1 (<code>lv0 = multiply(x, y)</code>)：读 <code>x</code>（$Nb$）、读 <code>y</code>（$Nb$）、写 <code>lv0</code>（$Nb$）$\Rightarrow 3Nb$ 字节。</li>
+<li>Kernel 2 (<code>gv0 = add(lv0, y)</code>)：读 <code>lv0</code>（$Nb$）、读 <code>y</code>（$Nb$）、写 <code>gv0</code>（$Nb$）$\Rightarrow 3Nb$ 字节。</li>
+<li>总访存字节与算术强度（Arithmetic Intensity, AI）：</li>
+</ul>
+</li>
+</ul>
+<p>\[
+\text{Bytes}_{\text{unfused}} = 6Nb = 24N\text{ B}, \qquad \text{FLOPs} = 2N, \qquad \mathrm{AI}_{\text{unfused}} = \frac{2N}{24N} = \frac{1}{12} \approx 0.083\text{ FLOP/B}
+\]</p>
+<ul>
+<li><strong>融合后（单次 <code>ewise_fma(x, y, y)</code> Kernel）</strong>：
+<ul>
+<li>每个线程将 <code>x[i]</code>、<code>y[i]</code> 一次载入寄存器，在寄存器内完成 <code>x[i] * y[i] + y[i]</code> 后直接写回 <code>gv0[i]</code>；中间张量 <code>lv0</code> <strong>完全驻留于寄存器，零字节写入 HBM</strong>。</li>
+<li>总访存字节与算术强度：</li>
+</ul>
+</li>
+</ul>
+<p>\[
+\text{Bytes}_{\text{fused}} = 3Nb = 12N\text{ B}, \qquad \mathrm{AI}_{\text{fused}} = \frac{2N}{12N} = \frac{1}{6} \approx 0.167\text{ FLOP/B}
+\]</p>
+<p>结论：在内存带宽受限区（Memory-Bound Regime），<code>ewise_fma</code> 将总访存量<strong>精确减半（节省 $50\%$ HBM 流量）</strong>，理论端到端吞吐直接提升 <strong>$2.0\times$</strong>（若三个输入张量 $x, y, z$ 互不相同，则访存由 $6Nb$ 降至 $4Nb$，节省 $33.3\%$，提速 $1.5\times$）。</p>
+<h3 id="推导-2矩阵乘与尾声算子融合matmul-add-relu">推导 2：矩阵乘与尾声算子融合（<code>Matmul + Add + ReLU</code>）</h3>
+<p>考虑通用线性层及其尾声（Epilogue）：$X \in \mathbb{R}^{M \times K}$，$W \in \mathbb{R}^{K \times N}$，$B \in \mathbb{R}^{N}$，数据类型字节宽为 $b$：</p>
+<p>\[
+Y_0 = X W \in \mathbb{R}^{M \times N}, \qquad Y_1 = Y_0 + B \in \mathbb{R}^{M \times N}, \qquad Y_2 = \mathrm{ReLU}(Y_1) \in \mathbb{R}^{M \times N}
+\]</p>
+<ul>
+<li><strong>总计算量</strong>：矩阵乘 $2MNK$ FLOPs + 偏置加 $MN$ FLOPs + ReLU 比较 $MN$ FLOPs $\approx 2MNK$ FLOPs。</li>
+<li><strong>未融合总 HBM 流量</strong>（假设每次 Kernel 均从 HBM 读入并写回完整张量）：</li>
+</ul>
+<p>\[
+\text{Bytes}_{\text{unfused}} = \underbrace{(MK + KN + MN)b}_{\text{Matmul}} + \underbrace{(MN + N + MN)b}_{\text{Add}} + \underbrace{(MN + MN)b}_{\text{ReLU}} = (MK + KN + 5MN + N)b
+\]</p>
+<ul>
+<li><strong>融合后总 HBM 流量</strong>（<code>Add</code> 与 <code>ReLU</code> 在 <code>Matmul</code> 累加器寄存器写回 HBM 前就地完成）：</li>
+</ul>
+<p>\[
+\text{Bytes}_{\text{fused}} = (MK + KN + N + MN)b
+\]</p>
+<ul>
+<li><strong>节省的 HBM 流量与相对带宽缩减比</strong>：</li>
+</ul>
+<p>\[
+\Delta \text{Bytes} = 4MNb \quad (\text{每融合 1 个逐元素尾声算子，精确消除 } 2MNb \text{ 的中间读写})
+\]</p>
+<p>\[
+\text{流量节省比例} = \frac{4MN}{MK + KN + 5MN + N}
+\]</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">典型负载场景（FP32, $b=4\text{ B}$）</th>
+<th style="text-align:left">维度 $(M, K, N)$</th>
+<th style="text-align:left">未融合访存</th>
+<th style="text-align:left">融合后访存</th>
+<th style="text-align:left">消除的中间流量</th>
+<th style="text-align:left">瓶颈与加速机理分析</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>逐元素乘加</strong> (<code>mul+add</code>)</td>
+<td style="text-align:left">$N = 10^6$</td>
+<td style="text-align:left">$24.0\text{ MB}$</td>
+<td style="text-align:left">$12.0\text{ MB}$</td>
+<td style="text-align:left"><strong>$50.0\%$</strong></td>
+<td style="text-align:left">纯内存带宽受限，端到端接近 $2\times$ 提速</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>FashionMNIST MLP 首层（单样本）</strong></td>
+<td style="text-align:left">$(1, 784, 128)$</td>
+<td style="text-align:left">$404.5\text{ KB}$</td>
+<td style="text-align:left">$402.4\text{ KB}$</td>
+<td style="text-align:left">$0.5\%$</td>
+<td style="text-align:left">$M=1$ 时权重 $W$（$401.4\text{ KB}$）占主导，融合主要收益在于<strong>减少 Kernel Launch 延迟</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>大 Batch 线性层 + Add + ReLU</strong></td>
+<td style="text-align:left">$(1024, 784, 1024)$</td>
+<td style="text-align:left">$27.2\text{ MB}$</td>
+<td style="text-align:left">$10.4\text{ MB}$</td>
+<td style="text-align:left"><strong>$61.7\%$</strong></td>
+<td style="text-align:left">$MN$ 激活张量庞大，消除 2 次完整读写后，尾声从内存瓶颈彻底隐身于 GEMM 算力之后</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="四端到端-fashionmnist-mlp-融合与子函数分组设计哲学">四、端到端 FashionMNIST MLP 融合与“子函数分组”设计哲学</h2>
+<p>下面先加载预训练的 FashionMNIST MLP 参数，并用 <code>relax.BlockBuilder</code> 构造包含两层线性变换（<code>matmul</code> + <code>add</code>）与一层 <code>relu</code> 的高层 Relax 模型：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># 下载模型参数</span>
+!wget https://github.com/mlc-ai/web-data/raw/main/models/fasionmnist_mlp_params.pkl
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> pickle <span class="hljs-keyword">as</span> pkl
+mlp_params = pkl.load(<span class="hljs-built_in">open</span>(<span class="hljs-string">&quot;fasionmnist_mlp_params.pkl&quot;</span>, <span class="hljs-string">&quot;rb&quot;</span>))
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">create_model</span>():
+    bb = relax.BlockBuilder()
+    x = relax.Var(<span class="hljs-string">&quot;x&quot;</span>, relax.TensorStructInfo((<span class="hljs-number">1</span>, <span class="hljs-number">784</span>), <span class="hljs-string">&quot;float32&quot;</span>))
+    w0 = relax.const(mlp_params[<span class="hljs-string">&quot;w0&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    b0 = relax.const(mlp_params[<span class="hljs-string">&quot;b0&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    w1 = relax.const(mlp_params[<span class="hljs-string">&quot;w1&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    b1 = relax.const(mlp_params[<span class="hljs-string">&quot;b1&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>, [x]):
+        <span class="hljs-keyword">with</span> bb.dataflow():
+            lv0 = bb.emit(relax.op.matmul(x, relax.op.permute_dims(w0)))
+            lv1 = bb.emit(relax.op.add(lv0, b0))
+            lv2 = bb.emit(relax.op.nn.relu(lv1))
+            lv3 = bb.emit(relax.op.matmul(lv2, relax.op.permute_dims(w1)))
+            lv4 = bb.emit(relax.op.add(lv3, b1))
+            gv = bb.emit_output(lv4)
+        bb.emit_func_output(gv)
+
+    <span class="hljs-keyword">return</span> bb.get()
+
+MLPModel = create_model()
+MLPModel.show()
+</code></pre>
+<h3 id="为什么不直接发明一个-relaxopmatmuladd-算子而是创建-primitive1-子函数">为什么不直接发明一个 <code>relax.op.matmul_add</code> 算子，而是创建 <code>Primitive=1</code> 子函数？</h3>
+<p>假设基础算子库包含 $m$ 种高层算子，任意长度不超过 $L$ 的融合链就会催生 $O(m^L)$ 种组合（例如 <code>matmul+add</code>、<code>matmul+add+relu</code>、<code>matmul+add+gelu+dropout</code>、<code>conv2d+bn+silu+residual_add</code>……）。若为每种模式单独在编译器前端注册一个新算子，会导致<strong>算子集合组合爆炸</strong>，且每个后端降级规则都要重复维护。</p>
+<p>Relax 采用<strong>子函数封装（Sub-function Partitioning）</strong>策略彻底化解该问题：</p>
+<ol>
+<li>将匹配到的子图抽取为一个独立的 <code>relax.Function</code>（如 <code>fused_matmul_add0</code>），函数体内部依然保留标准的 <code>matmul</code> + <code>add</code> 组合语义。</li>
+<li>给该子函数附加属性 <code>Primitive=1</code>（表示它是一个不可再分的融合原语边界）。</li>
+<li>将主函数 <code>main</code> 中原有的两个调用替换为对该子函数 <code>GlobalVar</code> 的单次调用。</li>
+</ol>
+<p>以下是完整的 <code>MatmulAddFusor</code> 与 <code>FuseDenseAddPass</code> 实现：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@relax.expr_functor.mutator</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MatmulAddFusor</span>(relax.PyExprMutator):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, mod: IRModule</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.mod_ = mod
+        <span class="hljs-comment"># cache pre-defined ops</span>
+        <span class="hljs-variable language_">self</span>.add_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.add&quot;</span>)
+        <span class="hljs-variable language_">self</span>.matmul_op = tvm.ir.Op.get(<span class="hljs-string">&quot;relax.matmul&quot;</span>)
+        <span class="hljs-variable language_">self</span>.counter = <span class="hljs-number">0</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform</span>(<span class="hljs-params">self</span>) -&gt; IRModule:
+        <span class="hljs-keyword">for</span> global_var, func <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.mod_.functions.items():
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(func, relax.Function):
+                <span class="hljs-keyword">continue</span>
+            <span class="hljs-comment"># avoid already fused primitive functions</span>
+            <span class="hljs-keyword">if</span> func.attrs <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> <span class="hljs-string">&quot;Primitive&quot;</span> <span class="hljs-keyword">in</span> func.attrs.keys() <span class="hljs-keyword">and</span> func.attrs[<span class="hljs-string">&quot;Primitive&quot;</span>] != <span class="hljs-number">0</span>:
+                <span class="hljs-keyword">continue</span>
+            updated_func = <span class="hljs-variable language_">self</span>.visit_expr(func)
+            updated_func = relax.analysis.remove_all_unused(updated_func)
+            <span class="hljs-variable language_">self</span>.builder_.update_func(global_var, updated_func)
+
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.builder_.get()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">visit_call_</span>(<span class="hljs-params">self, call</span>):
+        call = <span class="hljs-variable language_">self</span>.visit_expr_post_order(call)
+
+        <span class="hljs-keyword">def</span> <span class="hljs-title function_">match_call</span>(<span class="hljs-params">node, op</span>):
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(node, relax.Call):
+                <span class="hljs-keyword">return</span> <span class="hljs-literal">False</span>
+            <span class="hljs-keyword">return</span> node.op == op
+
+        <span class="hljs-comment"># pattern match matmul =&gt; add</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> match_call(call, <span class="hljs-variable language_">self</span>.add_op):
+            <span class="hljs-keyword">return</span> call
+
+        value = <span class="hljs-variable language_">self</span>.lookup_binding(call.args[<span class="hljs-number">0</span>])
+        <span class="hljs-keyword">if</span> value <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-keyword">return</span> call
+
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> match_call(value, <span class="hljs-variable language_">self</span>.matmul_op):
+            <span class="hljs-keyword">return</span> call
+
+        x = value.args[<span class="hljs-number">0</span>]
+        w = value.args[<span class="hljs-number">1</span>]
+        b = call.args[<span class="hljs-number">1</span>]
+
+        <span class="hljs-comment"># construct a new fused primitive function</span>
+        param_x = relax.Var(<span class="hljs-string">&quot;x&quot;</span> ,relax.TensorStructInfo(x.struct_info.shape, x.struct_info.dtype))
+        param_w = relax.Var(<span class="hljs-string">&quot;w&quot;</span> ,relax.TensorStructInfo(w.struct_info.shape, w.struct_info.dtype))
+        param_b = relax.Var(<span class="hljs-string">&quot;b&quot;</span> ,relax.TensorStructInfo(b.struct_info.shape, b.struct_info.dtype))
+
+        bb = relax.BlockBuilder()
+
+        fn_name = <span class="hljs-string">&quot;fused_matmul_add%d&quot;</span> % (<span class="hljs-variable language_">self</span>.counter)
+        <span class="hljs-variable language_">self</span>.counter += <span class="hljs-number">1</span>
+        <span class="hljs-keyword">with</span> bb.function(fn_name, [param_x, param_w, param_b]):
+            <span class="hljs-keyword">with</span> bb.dataflow():
+                lv0 = bb.emit(relax.op.matmul(param_x, param_w))
+                gv = bb.emit_output(relax.op.add(lv0, param_b))
+            bb.emit_func_output(gv)
+
+        <span class="hljs-comment"># Add Primitive attribute to the fused funtions</span>
+        fused_fn = bb.get()[fn_name].with_attr(<span class="hljs-string">&quot;Primitive&quot;</span>, <span class="hljs-number">1</span>)
+        global_var = <span class="hljs-variable language_">self</span>.builder_.add_func(fused_fn, fn_name)
+
+        <span class="hljs-comment"># construct call into the fused function</span>
+        <span class="hljs-keyword">return</span> relax.Call(global_var, [x, w, b], <span class="hljs-literal">None</span>, <span class="hljs-literal">None</span>)
+
+<span class="hljs-meta">@tvm.ir.transform.module_pass(<span class="hljs-params">opt_level=<span class="hljs-number">2</span>, name=<span class="hljs-string">&quot;MatmulAddFuse&quot;</span></span>)</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">FuseDenseAddPass</span>:
+    <span class="hljs-string">&quot;&quot;&quot;The wrapper for the LowerTensorIR pass.&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform_module</span>(<span class="hljs-params">self, mod, ctx</span>):
+        <span class="hljs-keyword">return</span> MatmulAddFusor(mod).transform()
+
+
+MLPFused = FuseDenseAddPass()(MLPModel)
+MLPFused.show()
+</code></pre>
+<div class="callout"><p><strong>关键代码细节剖析：<code>Primitive=1</code> 标记的双重作用</strong><br></p>
+<ol>
+<li><strong>防重复匹配守卫</strong>：在 <code>transform()</code> 中检查 <code>func.attrs[&quot;Primitive&quot;] != 0</code> 并跳过，确保已融合生成的子函数不会被再次递归改写（如果二次运行该 Pass）。<br></li>
+<li><strong>下游 <code>FuseTIR</code> 的触发契约</strong>：TVM 内置的 <code>relax.transform.FuseTIR()</code> 正是通过扫描模块中带有 <code>Primitive=1</code> 属性的 Relax 子函数，识别出哪些子函数体应当被合并为单个 TensorIR <code>PrimFunc</code>！</li>
+</ol>
+</div>
+<h2 id="五降级到-tensorir-与-fuseops-fusetir-内部机制全解析">五、降级到 TensorIR 与 <code>FuseOps</code> / <code>FuseTIR</code> 内部机制全解析</h2>
+<p>至此，<code>MLPFused</code> 仍完全停留在高层 Relax 算子层。要生成可运行、可调度的机器代码，需要走完从 <strong>Relax 高层算子 → 独立 TensorIR 函数 → 融合单一 TensorIR 函数</strong> 的完整降级流水线：</p>
+<pre><code class="hljs language-text">[阶段 1: MLPModel]             高层 Relax 算子流 (matmul, add, relu, permute_dims)
+        │
+        ▼  FuseDenseAddPass (或生产级 relax.transform.FuseOps)
+[阶段 2: MLPFused]             main 调用 Primitive=1 子函数 fused_matmul_add0/1
+        │
+        ▼  LowerToTensorIRPass (或生产级 relax.transform.LegalizeOps)
+[阶段 3: MLPModelTIR]          fused_matmul_add0 内部变为 R.call_tir(matmul) + R.call_tir(add)
+        │
+        ▼  relax.transform.FuseTIR()
+[阶段 4: MLPModelFinal]        fused_matmul_add0 变为单一 T.prim_func（含 T_matmul 与 T_add 两个 Block）
+        │
+        ▼  TensorIR Schedule / MetaSchedule + tvm.compile
+[阶段 5: 可执行 VM 模块]        循环内联消除中间缓冲，生成 LLVM / CUDA 机器码
+</code></pre>
+<h3 id="阶段-3lowertotensorir-将高层算子映射为-callte-rcalltir">阶段 3：<code>LowerToTensorIR</code> 将高层算子映射为 <code>call_te</code> / <code>R.call_tir</code></h3>
+<p>利用 <code>PyExprMutator</code> 内置的 <code>self.builder_.call_te(topi_func, *args)</code>，每遇到一个在 <code>op_map</code> 中注册的高层算子，BlockBuilder 会自动：</p>
+<ol>
+<li>调用 TOPI 构造张量表达式（TE）计算图并降级为对应的 TensorIR <code>PrimFunc</code>；</li>
+<li>将该 <code>PrimFunc</code> 注册进当前 <code>IRModule</code>；</li>
+<li>返回一条面向该 <code>PrimFunc</code> 的 <code>R.call_tir(...)</code> 调用节点。</li>
+</ol>
+<pre><code class="hljs language-python"><span class="hljs-meta">@relax.expr_functor.mutator</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LowerToTensorIR</span>(relax.PyExprMutator):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, mod: IRModule, op_map</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.mod_ = mod
+        <span class="hljs-variable language_">self</span>.op_map = {
+            tvm.ir.Op.get(k): v <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> op_map.items()
+        }
+
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">visit_call_</span>(<span class="hljs-params">self, call</span>):
+        call = <span class="hljs-variable language_">self</span>.visit_expr_post_order(call)
+
+        <span class="hljs-keyword">if</span> call.op <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.op_map:
+            <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.op_map[call.op](<span class="hljs-variable language_">self</span>.builder_, call)
+        <span class="hljs-keyword">return</span> call
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform</span>(<span class="hljs-params">self</span>) -&gt; IRModule:
+        <span class="hljs-keyword">for</span> global_var, func <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.mod_.functions.items():
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(func, relax.Function):
+                <span class="hljs-keyword">continue</span>
+            updated_func = <span class="hljs-variable language_">self</span>.visit_expr(func)
+            <span class="hljs-variable language_">self</span>.builder_.update_func(global_var, updated_func)
+
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.builder_.get()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_matmul</span>(<span class="hljs-params">bb, call</span>):
+    x, w = call.args
+    <span class="hljs-keyword">return</span> bb.call_te(topi.nn.matmul, x, w)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_add</span>(<span class="hljs-params">bb, call</span>):
+    a, b = call.args
+    <span class="hljs-keyword">return</span> bb.call_te(topi.add, a, b)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_relu</span>(<span class="hljs-params">bb, call</span>):
+    <span class="hljs-keyword">return</span> bb.call_te(topi.nn.relu, call.args[<span class="hljs-number">0</span>])
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">map_transpose</span>(<span class="hljs-params">bb, call</span>):
+    <span class="hljs-keyword">return</span> bb.call_te(topi.transpose, call.args[<span class="hljs-number">0</span>], )
+
+op_map = {
+  <span class="hljs-string">&quot;relax.matmul&quot;</span>: map_matmul,
+  <span class="hljs-string">&quot;relax.add&quot;</span>: map_add,
+  <span class="hljs-string">&quot;relax.nn.relu&quot;</span>: map_relu,
+  <span class="hljs-string">&quot;relax.permute_dims&quot;</span>: map_transpose
+}
+
+<span class="hljs-meta">@tvm.ir.transform.module_pass(<span class="hljs-params">opt_level=<span class="hljs-number">0</span>, name=<span class="hljs-string">&quot;LowerToTensorIR&quot;</span></span>)</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LowerToTensorIRPass</span>:
+    <span class="hljs-string">&quot;&quot;&quot;The wrapper for the LowerTensorIR pass.&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">transform_module</span>(<span class="hljs-params">self, mod, ctx</span>):
+        <span class="hljs-keyword">return</span> LowerToTensorIR(mod, op_map).transform()
+
+
+MLPModelTIR = LowerToTensorIRPass()(MLPFused)
+MLPModelTIR.show()
+</code></pre>
+<h3 id="阶段-4relaxtransformfusetir-的底层合并机制">阶段 4：<code>relax.transform.FuseTIR()</code> 的底层合并机制</h3>
+<p>运行 <code>LowerToTensorIRPass</code> 后，<code>fused_matmul_add0</code> 虽然内部已经调用了 TensorIR 函数，但它本身仍是一个包含两次独立 <code>R.call_tir</code> 的 Relax 函数——这意味着运行时仍会先后启动两个独立 Kernel 并分配完整中间张量。</p>
+<p>调用 <code>relax.transform.FuseTIR()</code> 会执行以下四步核心变换：</p>
+<pre><code class="hljs language-python">MLPModelFinal = relax.transform.FuseTIR()(MLPModelTIR)
+MLPModelFinal.show()
+</code></pre>
+<ol>
+<li><strong>定位融合组</strong>：扫描 <code>IRModule</code> 中所有带 <code>Primitive=1</code> 属性的 Relax 函数（例如 <code>fused_matmul_add0</code>），检查其 <code>DataflowBlock</code> 内是否全部由 <code>R.call_tir</code> 构成。</li>
+<li><strong>合并函数签名与中间缓冲</strong>：提取该子函数的所有外部输入张量与最终输出张量作为新 <code>PrimFunc</code> 的 <code>T.Buffer</code> 参数；对于子函数内部产生、仅被后续 <code>R.call_tir</code> 消费的 <code>DataflowVar</code>（即 <code>matmul</code> 的输出 <code>lv0</code>），在合并后的 <code>PrimFunc</code> 函数体内分配一个局部缓冲 <code>T.alloc_buffer(...)</code>。</li>
+<li><strong>符号化拼接（Buffer Substitution &amp; Block Stitching）</strong>：依次拷贝每个被调用 <code>PrimFunc</code> 的循环体与 <code>T.block</code>，将它们的形参缓冲映射到新函数的外部输入、输出或局部 <code>alloc_buffer</code> 上，并做变量名去重与符号形状对齐。</li>
+<li><strong>替换调用点</strong>：将 <code>IRModule</code> 中原来的 Relax 子函数 <code>fused_matmul_add0</code> 替换为刚生成的单一 TensorIR <code>PrimFunc</code>，同时把 <code>main</code> 中的 <code>fused_matmul_add0(x, w, b)</code> 改写为单个 <code>R.call_tir(fused_matmul_add0, (x, w, b), out_sinfo=...)</code>。</li>
+</ol>
+<h3 id="进阶对比手工规则-vs-tvm-生产级-annotatetiroppattern-fuseops-引擎">进阶对比：手工规则 vs. TVM 生产级 <code>AnnotateTIROpPattern</code> + <code>FuseOps</code> 引擎</h3>
+<p>正如本章讨论所指出的，真实编译器不可能为每种算子组合手写模式匹配器。TVM Relax 的通用自动融合流水线采用<strong>基于循环模式分析 + 支配树（Dominator Tree）的图划分算法</strong>：</p>
+<ol>
+<li><strong><code>AnnotateTIROpPattern</code></strong>：直接分析每个 TensorIR <code>PrimFunc</code> 的循环迭代空间（Spatial / Reduction）与索引仿射映射关系，自动为每个算子标注 <code>OpPatternKind</code> 等级：</li>
+</ol>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left"><code>OpPatternKind</code> 枚举值</th>
+<th style="text-align:left">数值优先级</th>
+<th style="text-align:left">典型算子</th>
+<th style="text-align:left">融合规则含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>kElemWise</code></td>
+<td style="text-align:left"><code>0</code></td>
+<td style="text-align:left"><code>add</code>, <code>relu</code>, <code>exp</code>, <code>multiply</code></td>
+<td style="text-align:left">一对一逐元素映射，可与任意上游可融合算子自由合并</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>kBroadcast</code></td>
+<td style="text-align:left"><code>1</code></td>
+<td style="text-align:left">广播 <code>add</code>（偏置加）</td>
+<td style="text-align:left">输出轴映射到输入轴子集或常量，可作为尾声融合进上游</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>kInjective</code></td>
+<td style="text-align:left"><code>2</code></td>
+<td style="text-align:left"><code>transpose</code>, <code>reshape</code>, <code>slice</code>, <code>concat</code></td>
+<td style="text-align:left">每个输出元素仅依赖输入中单点（或常数个点），可向后传播融合</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>kCommReduce</code></td>
+<td style="text-align:left"><code>3</code></td>
+<td style="text-align:left"><code>sum</code>, <code>max</code>, <code>softmax</code> 规约</td>
+<td style="text-align:left">含规约轴，可吸收上游 <code>kInjective</code>，但不可合并到另一个规约之后</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>kOutEWiseFusable</code></td>
+<td style="text-align:left"><code>4</code></td>
+<td style="text-align:left"><code>matmul</code>, <code>conv2d</code></td>
+<td style="text-align:left">复杂计算密集型主算子（主干），<strong>禁止两个此类算子互融</strong>，但可在其输出端吸收任意 <code>kElemWise</code> / <code>kBroadcast</code> 尾声</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>kOpaque</code></td>
+<td style="text-align:left"><code>8</code></td>
+<td style="text-align:left"><code>sort</code>, <code>nms</code>, 外部库黑盒</td>
+<td style="text-align:left">不可融合边界，强制切断融合组</td>
+</tr>
+</tbody>
+</table></div>
+<ol start="2">
+<li><strong><code>FuseOps</code>（支配树划分）</strong>：在 <code>DataflowBlock</code> 构建的有向无环图（DAG）上构造<strong>后向支配树（Post-Dominator Tree）</strong>。对于任意节点 $u$，只有当从 $u$ 到其所有后继消费者的最近公共后向支配点 $d = \mathrm{LCA}(u.\text{consumers})$ 路径上的所有算子都满足 <code>OpPatternKind</code> 融合约束（且不跨越 <code>kOutEWiseFusable</code> 双重主干或 <code>kOpaque</code> 边界）时，才将 $u$ 并入 $d$ 所在的融合组。该机制从根本上杜绝了多扇出子图中的重复计算！</li>
+</ol>
+<details class="problem-details"><summary>深度推导：为什么 FuseTIR 生成的单一 PrimFunc 仍需配合 reverse_compute_inline 才能消除中间访存？</summary><div class="details-body"><p>调用 <code>relax.transform.FuseTIR()</code> 后，生成的 <code>fused_matmul_add0</code> <code>PrimFunc</code> 在结构上包含两个<strong>顺序排列的 Block</strong>（示意如下）：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">fused_matmul_add0</span>(<span class="hljs-params">
+    x: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">784</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+    w: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">784</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+    b: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+    T_add: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+</span>):
+    T_matmul = T.alloc_buffer((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-comment"># Block 1: 完整计算 matmul 并写入中间缓冲 T_matmul</span>
+    <span class="hljs-keyword">for</span> i0, i1, k <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, <span class="hljs-number">128</span>, <span class="hljs-number">784</span>):
+        <span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;T_matmul&quot;</span>):
+            vi0, vi1, vk = T.axis.remap(<span class="hljs-string">&quot;SSR&quot;</span>, [i0, i1, k])
+            <span class="hljs-keyword">with</span> T.init():
+                T_matmul[vi0, vi1] = T.float32(<span class="hljs-number">0</span>)
+            T_matmul[vi0, vi1] += x[vi0, vk] * w[vk, vi1]
+    <span class="hljs-comment"># Block 2: 从 T_matmul 读出并加上偏置 b</span>
+    <span class="hljs-keyword">for</span> i0, i1 <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, <span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.block(<span class="hljs-string">&quot;T_add&quot;</span>):
+            vi0, vi1 = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i0, i1])
+            T_add[vi0, vi1] = T_matmul[vi0, vi1] + b[vi1]
+</code></pre>
+<p><strong>关键观察</strong>：</p>
+<ol>
+<li>仅经过 <code>FuseTIR</code> 后，虽然已经把 2 次 Kernel 启动合二为一，但 <code>T_matmul = T.alloc_buffer((1, 128))</code> 仍然是一块显式中间缓冲——如果不做底层调度，GPU 上它仍可能落盘到全局/局部内存。</li>
+<li>正是因为 <code>FuseTIR</code> 把两个 Block 放进了<strong>同一个 TensorIR <code>PrimFunc</code></strong>，后续的 TensorIR Schedule 或 MetaSchedule 才可以施加 <strong><code>sch.reverse_compute_inline(block_add)</code></strong>（或 <code>sch.reverse_compute_at(block_add, write_back_loop)</code>）：
+<ul>
+<li>将 <code>T_add</code> 的 <code>+ b[vi1]</code> 直接内联到 <code>T_matmul</code> 的写回位置；</li>
+<li>中间缓冲 <code>T_matmul</code> 被彻底消除，累加器寄存器在完成 <code>k</code> 维规约后直接执行 <code>reg += b[vi1]</code> 并写入最终输出 <code>T_add[vi0, vi1]</code>！</li>
+<li>这就是图级 <code>FuseOps + FuseTIR</code> 与循环级 TensorIR Schedule 协同工作的核心机制。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>工程自测题：多扇出（Multi-Fanout）DAG 中的重复计算陷阱与支配树判定</summary><div class="details-body"><p><strong>问题</strong>：假设一个 <code>DataflowBlock</code> 包含如下多扇出计算图：</p>
+<pre><code class="hljs language-text">          x, w
+           │
+           ▼
+    lv0 = matmul(x, w)
+        ╱        ╲
+       ▼          ▼
+lv1 = add(lv0,b1) lv2 = add(lv0,b2)
+       │          │
+       ▼          ▼
+     R.output(lv1, lv2)
+</code></pre>
+<ol>
+<li>如果直接对上述模块运行本章手写的 <code>MatmulAddFusor</code>，最终生成的 <code>IRModule</code> 会发生什么？计算量（FLOPs）变化了多少？</li>
+<li>在生产级 <code>FuseOps</code> 中，应如何判定 <code>lv0</code> 是否能与 <code>lv1</code>、<code>lv2</code> 融合？</li>
+</ol>
+<p><strong>解答与分析</strong>：</p>
+<ol>
+<li><strong>重复计算陷阱</strong>：<code>MatmulAddFusor</code> 在访问 <code>lv1 = add(lv0, b1)</code> 时，通过 <code>lookup_binding(lv0)</code> 匹配成功，会生成 <code>fused_matmul_add0(x, w, b1)</code>；随后在访问 <code>lv2 = add(lv0, b2)</code> 时，再次通过 <code>lookup_binding(lv0)</code> 匹配成功，又会生成 <code>fused_matmul_add1(x, w, b2)</code>！虽然 <code>remove_all_unused</code> 会把原来的 <code>lv0</code> 删掉，但原本只需执行一次的 $O(MNK)$ 矩阵乘被<strong>复制执行了两次</strong>，总计算量翻倍（$2\times$ FLOPs），严重劣化性能！</li>
+<li><strong>修复与生产级判定准则</strong>：
+<ul>
+<li><strong>保守单扇出守卫</strong>：在简单模式匹配器中，先统计 <code>DataflowBlock</code> 内每个 <code>Var</code> 的引用次数（use-count），仅当 <code>use_count[lv0] == 1</code> 时才允许将其吞并进消费者融合子函数。</li>
+<li><strong>支配树多输出融合（Tuple Fusion）</strong>：在 TVM <code>FuseOps</code> 中，如果 <code>lv1</code> 与 <code>lv2</code> 均为 <code>kBroadcast</code> 且汇合到同一后向支配节点（或允许形成多输出融合组），<code>FuseOps</code> 可将三者整体划入<strong>同一个</strong>子函数 <code>fused_matmul_add_add(x, w, b1, b2) -&gt; (lv1, lv2)</code>，从而只计算一次 <code>matmul</code>，同时直接输出两个偏置加结果；若两条分支后续包含不兼容算子（如其中一个分支连向 <code>kOpaque</code>），支配树检查会判定无法共同融合，从而保守地跳过融合，避免重复计算。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<h2 id="六端到端编译构建推理验证与-pass-可组合性">六、端到端编译构建、推理验证与 Pass 可组合性</h2>
+<p>完成 <code>FuseTIR</code> 之后，即可针对目标硬件（此处为 <code>llvm</code> CPU 后端，在 GPU 场景下可替换为 <code>cuda</code> 并结合前章的 MetaSchedule 调优）执行 <code>tvm.compile</code>，并通过 <code>relax.VirtualMachine</code> 加载运行，在 FashionMNIST 测试集上验证端到端推理结果：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> torch
+<span class="hljs-keyword">import</span> torchvision
+
+test_data = torchvision.datasets.FashionMNIST(
+    root=<span class="hljs-string">&quot;data&quot;</span>,
+    train=<span class="hljs-literal">False</span>,
+    download=<span class="hljs-literal">True</span>,
+    transform=torchvision.transforms.ToTensor()
+)
+test_loader = torch.utils.data.DataLoader(test_data, batch_size=<span class="hljs-number">1</span>, shuffle=<span class="hljs-literal">True</span>)
+class_names = [<span class="hljs-string">&#x27;T-shirt/top&#x27;</span>, <span class="hljs-string">&#x27;Trouser&#x27;</span>, <span class="hljs-string">&#x27;Pullover&#x27;</span>, <span class="hljs-string">&#x27;Dress&#x27;</span>, <span class="hljs-string">&#x27;Coat&#x27;</span>,
+               <span class="hljs-string">&#x27;Sandal&#x27;</span>, <span class="hljs-string">&#x27;Shirt&#x27;</span>, <span class="hljs-string">&#x27;Sneaker&#x27;</span>, <span class="hljs-string">&#x27;Bag&#x27;</span>, <span class="hljs-string">&#x27;Ankle boot&#x27;</span>]
+
+img, label = <span class="hljs-built_in">next</span>(<span class="hljs-built_in">iter</span>(test_loader))
+img = img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">28</span>, <span class="hljs-number">28</span>).numpy()
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> matplotlib.pyplot <span class="hljs-keyword">as</span> plt
+
+plt.figure()
+plt.imshow(img[<span class="hljs-number">0</span>])
+plt.colorbar()
+plt.grid(<span class="hljs-literal">False</span>)
+plt.show()
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Class:&quot;</span>, class_names[label[<span class="hljs-number">0</span>]])
+</code></pre>
+<pre><code class="hljs language-python">target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+ex = tvm.<span class="hljs-built_in">compile</span>(MLPModelFinal, target)
+vm = relax.VirtualMachine(ex, tvm.cpu())
+data_nd = tvm.runtime.tensor(img.reshape(<span class="hljs-number">1</span>, <span class="hljs-number">784</span>))
+
+nd_res = vm[<span class="hljs-string">&quot;main&quot;</span>](data_nd)
+
+pred_kind = np.argmax(nd_res.numpy(), axis=<span class="hljs-number">1</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;MLPModule Prediction:&quot;</span>, class_names[pred_kind[<span class="hljs-number">0</span>]])
+</code></pre>
+<h3 id="pass-流水线的可组合性composability">Pass 流水线的可组合性（Composability）</h3>
+<p>本章所构建的 <code>FuseDenseAddPass</code>、<code>LowerToTensorIRPass</code> 与 TVM 内置的 <code>FuseTIR</code>、<code>FuseOps</code>、<code>MetaSchedule</code> 全部遵循统一的 <code>IRModule -&gt; IRModule</code> 变换接口（<code>tvm.ir.transform.Pass</code>）。这种设计带来极强的工程扩展性：</p>
+<ul>
+<li><strong>自定义优先 + 内置兜底</strong>：当硬件引入专用融合指令或模型出现新型算子结构（如 FlashAttention / RMSNorm+SwiGLU）时，可以先运行自定义融合 Pass 精确捕获特定子图（或 offload 至 cuBLAS/CUTLASS/FlashInfer 外部库），再将剩余子图交给通用的 <code>LegalizeOps -&gt; AnnotateTIROpPattern -&gt; FuseOps -&gt; FuseTIR</code> 流水线自动处理。</li>
+<li><strong>跨层统一优化</strong>：图优化（Relax）与循环优化（TensorIR）同处于一个 <code>IRModule</code> 容器中，无需在不同编译器框架间来回序列化 IR。</li>
+</ul>
+<figure class="book-figure"><img src="../../assets/images/mlc_process.png" alt="MLC 端到端编译流程总览：前端模型导入、跨层 IRModule 变换、自动调度优化与目标代码生成" loading="lazy" /><figcaption>MLC 端到端编译流程总览：前端模型导入、跨层 IRModule 变换、自动调度优化与目标代码生成</figcaption></figure>
+<details class="problem-details"><summary>实战推演：如何扩展 MatmulAddFusor 实现 Matmul + Add + ReLU 三算子融合？</summary><div class="details-body"><p><strong>思考</strong>：在 <code>MLPModel</code> 中，第一层实际上是 <code>lv0 = matmul(x, w0_T)</code> → <code>lv1 = add(lv0, b0)</code> → <code>lv2 = nn.relu(lv1)</code>，而第二层只有 <code>lv3 = matmul(...)</code> → <code>lv4 = add(lv3, b1)</code>。如果希望把第一层直接融合为 <code>fused_matmul_add_relu</code>，同时保留第二层的 <code>fused_matmul_add</code>，在 <code>visit_call_</code> 中编写模式匹配时需要注意什么？</p>
+<p><strong>推导与关键要点</strong>：</p>
+<ol>
+<li><strong>后序遍历顺序（Post-order）决定匹配优先级</strong>：
+<ul>
+<li>当 <code>visit_expr_post_order(call)</code> 遍历 <code>lv2 = relu(lv1)</code> 时，<strong>子节点 <code>lv1 = add(lv0, b0)</code> 会先于父节点 <code>lv2</code> 被访问</strong>！</li>
+<li>如果先在 <code>add</code> 节点就把 <code>matmul + add</code> 替换成了 <code>fused_matmul_add0(x, w, b)</code>，那么接下来访问 <code>relu(lv1)</code> 时，通过 <code>lookup_binding(call.args[0])</code> 查到的就不再是 <code>relax.add</code>，而是对 <code>GlobalVar(&quot;fused_matmul_add0&quot;)</code> 的调用！</li>
+</ul>
+</li>
+<li><strong>两种标准工程写法</strong>：
+<ul>
+<li><strong>方案 A（两阶段顺序 Pass，推荐，高可组合性）</strong>：
+<ul>
+<li>Pass 1 专门匹配 <code>relu(add(matmul(x, w), b))</code>（自顶向下从 <code>relu</code> 连续两步 <code>lookup_binding</code>），先融合三算子模式；</li>
+<li>Pass 2 再运行 <code>MatmulAddFusor</code>，处理剩余未被融合的两算子 <code>add(matmul(x, w), b)</code>。</li>
+</ul>
+</li>
+<li><strong>方案 B（基于 <code>relax.dpl</code> 数据流模式语言 / <code>FuseOpsByPattern</code>）</strong>：
+<ul>
+<li>在 TVM Relax 中使用声明式模式匹配 API（<code>is_op(&quot;relax.nn.relu&quot;)(is_op(&quot;relax.add&quot;)(is_op(&quot;relax.matmul&quot;)(wildcard(), wildcard()), wildcard()))</code>），按模式从长到短（最长优先）注册列表，由 <code>relax.transform.FuseOpsByPattern(patterns)</code> 自动处理匹配优先级、多扇出校验与 <code>Primitive=1</code> 子函数构造，避免手写脆弱的遍历顺序耦合。</li>
+</ul>
+</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<h2 id="七本章核心要点总结">七、本章核心要点总结</h2>
+<ol>
+<li><strong>计算图即 AST 数据结构</strong>：Relax 通过 <code>IRModule → Function → SeqExpr → DataflowBlock → VarBinding → Call</code> 表达高层计算图，其中 <code>DataflowBlock</code> 的纯度与 <code>DataflowVar</code> 不逃逸约束是安全执行 DCE 与算子融合的数学基础。</li>
+<li><strong>访问者模式与死代码消除</strong>：继承 <code>relax.PyExprMutator</code> 结合 <code>visit_expr_post_order</code> 与 <code>lookup_binding</code> 可简洁实现局部子图重写，并必须配合 <code>relax.analysis.remove_all_unused</code> 清理被架空的中间绑定。</li>
+<li><strong>子函数分组与两阶段融合</strong>：用 <code>Primitive=1</code> Relax 子函数表达融合边界避免了算子组合爆炸；经 <code>LowerToTensorIR</code>（或 <code>LegalizeOps</code>）降级后，<code>relax.transform.FuseTIR</code> 将子函数内多个 TensorIR <code>PrimFunc</code> 拼接为单一 <code>PrimFunc</code>，最终交由 TensorIR 循环调度内联消除中间缓冲的 HBM 读写，实现从计算图到硬件执行器的完整 MLC 闭环。</li>
+</ol>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../gpu-part2/"><span class="pager-dir">← 上一章 (Ch 6.2)</span><span class="pager-title">GPU 硬件加速（下）</span></a>
+        <div></div>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一relax-计算图的-ast-层级与-dataflowblock-纯度保证">一、Relax 计算图的 AST 层级与 DataflowBlock 纯度保证</a></li><li class="toc-h3"><a href="#为什么需要-dataflowblock纯度不变量与图变换的合法性前提">为什么需要 DataflowBlock？纯度不变量与图变换的合法性前提</a></li><li class="toc-h2"><a href="#二基于访问者模式visitor-pattern的模式匹配与图重写">二、基于访问者模式（Visitor Pattern）的模式匹配与图重写</a></li><li class="toc-h3"><a href="#为什么必须追加-removeallunused">为什么必须追加 remove_all_unused？</a></li><li class="toc-h2"><a href="#三算子融合的硬件收益推导hbm-访存流量与-roofline-算术强度">三、算子融合的硬件收益推导：HBM 访存流量与 Roofline 算术强度</a></li><li class="toc-h3"><a href="#推导-1逐元素乘加融合multiply-add-ewisefma">推导 1：逐元素乘加融合（multiply + add → ewise_fma）</a></li><li class="toc-h3"><a href="#推导-2矩阵乘与尾声算子融合matmul-add-relu">推导 2：矩阵乘与尾声算子融合（Matmul + Add + ReLU）</a></li><li class="toc-h2"><a href="#四端到端-fashionmnist-mlp-融合与子函数分组设计哲学">四、端到端 FashionMNIST MLP 融合与“子函数分组”设计哲学</a></li><li class="toc-h3"><a href="#为什么不直接发明一个-relaxopmatmuladd-算子而是创建-primitive1-子函数">为什么不直接发明一个 relax.op.matmul_add 算子，而是创建 Primitive=1 子函数？</a></li><li class="toc-h2"><a href="#五降级到-tensorir-与-fuseops-fusetir-内部机制全解析">五、降级到 TensorIR 与 FuseOps / FuseTIR 内部机制全解析</a></li><li class="toc-h3"><a href="#阶段-3lowertotensorir-将高层算子映射为-callte-rcalltir">阶段 3：LowerToTensorIR 将高层算子映射为 call_te / R.call_tir</a></li><li class="toc-h3"><a href="#阶段-4relaxtransformfusetir-的底层合并机制">阶段 4：relax.transform.FuseTIR() 的底层合并机制</a></li><li class="toc-h3"><a href="#进阶对比手工规则-vs-tvm-生产级-annotatetiroppattern-fuseops-引擎">进阶对比：手工规则 vs. TVM 生产级 AnnotateTIROpPattern + FuseOps 引擎</a></li><li class="toc-h2"><a href="#六端到端编译构建推理验证与-pass-可组合性">六、端到端编译构建、推理验证与 Pass 可组合性</a></li><li class="toc-h3"><a href="#pass-流水线的可组合性composability">Pass 流水线的可组合性（Composability）</a></li><li class="toc-h2"><a href="#七本章核心要点总结">七、本章核心要点总结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

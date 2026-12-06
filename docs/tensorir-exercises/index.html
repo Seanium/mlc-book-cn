@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 2 章（下）：TensorIR 专项习题与完整解答剖析 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="广播加法、二维卷积与并行化 Schedule 变换习题逐题演练" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/tensorir-exercises/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link active" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 2.3 · 完整译文版</div>
+        <h1 class="chapter-title">第 2 章（下）：TensorIR 专项习题与完整解答剖析</h1>
+        <p class="chapter-subtitle">广播加法、二维卷积与并行化 Schedule 变换习题逐题演练</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/tensorir-exercises/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本节包含针对 TensorIR 的专项编程练习，涵盖两个部分：第一部分练习如何依据高层张量计算语义（如 NumPy 或 PyTorch）手工编写 TensorIR 程序（包括逐元素加法示例、广播加法以及二维卷积）；第二部分练习如何利用调度原语（<code>parallel</code>、<code>vectorize</code>、<code>unroll</code>、<code>split</code>、<code>reorder</code>、<code>compute_at</code>/<code>reverse_compute_at</code>、<code>decompose_reduction</code> 等）对批量矩阵乘法与 ReLU 融合算子进行程序变换与性能评测。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">from</span> tvm.ir.module <span class="hljs-keyword">import</span> IRModule
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> IPython
+</code></pre>
+<h2 id="第一节如何编写-tensorir">第一节：如何编写 TensorIR</h2>
+<p>在本节中，我们将尝试根据高层计算描述（例如 NumPy 或 PyTorch）手动编写 TensorIR。首先，我们给出一个逐元素加法函数的示例，以展示编写 TensorIR 函数的基本步骤。</p>
+<h3 id="示例逐元素加法">示例：逐元素加法</h3>
+<p>首先，我们尝试使用 NumPy 编写一个逐元素加法函数。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># init data</span>
+a = np.arange(<span class="hljs-number">16</span>).reshape(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>)
+b = np.arange(<span class="hljs-number">16</span>, <span class="hljs-number">0</span>, -<span class="hljs-number">1</span>).reshape(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># numpy version</span>
+c_np = a + b
+c_np
+</code></pre>
+<p>在直接编写 TensorIR 之前，我们应先将高层计算抽象（例如 <code>ndarray + ndarray</code>）翻译为低层 Python 实现（即包含元素访问与基本运算的标准 <code>for</code> 循环）。</p>
+<p>值得注意的是，输出数组（或缓冲区）的初始值并不总是 <code>0</code>。我们需要在实现中显式地对其进行写入或初始化，这一点对于归约算子（例如矩阵乘法 <code>matmul</code> 和卷积 <code>conv</code>）尤为重要。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># low-level numpy version</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_add</span>(<span class="hljs-params">a: np.ndarray, b: np.ndarray, c: np.ndarray</span>):
+  <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+    <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+      c[i, j] = a[i, j] + b[i, j]
+c_lnumpy = np.empty((<span class="hljs-number">4</span>, <span class="hljs-number">4</span>), dtype=np.int64)
+lnumpy_add(a, b, c_lnumpy)
+c_lnumpy
+</code></pre>
+<p>现在我们更进一步：将低层 NumPy 实现翻译为 TensorIR，并将其计算结果与 NumPy 的结果进行对比验证。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># TensorIR version</span>
+<span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyAdd</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>)</span>):
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;add&quot;</span>})
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+        vi = T.axis.spatial(<span class="hljs-number">4</span>, i)
+        vj = T.axis.spatial(<span class="hljs-number">4</span>, j)
+        C[vi, vj] = A[vi, vj] + B[vi, vj]
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyAdd, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(a)
+b_tvm = tvm.runtime.tensor(b)
+c_tvm = tvm.runtime.tensor(np.empty((<span class="hljs-number">4</span>, <span class="hljs-number">4</span>), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;add&quot;</span>](a_tvm, b_tvm, c_tvm)
+np.testing.assert_allclose(c_tvm.numpy(), c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<p>至此，我们已经完成了这个 TensorIR 函数。接下来请花些时间完成下面的练习。</p>
+<h3 id="练习-1广播加法broadcast-add">练习 1：广播加法（Broadcast Add）</h3>
+<p>请编写一个支持广播（broadcasting）机制的 TensorIR 函数，用于将两个数组相加。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># init data</span>
+a = np.arange(<span class="hljs-number">16</span>).reshape(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>)
+b = np.arange(<span class="hljs-number">4</span>, <span class="hljs-number">0</span>, -<span class="hljs-number">1</span>).reshape(<span class="hljs-number">4</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># numpy version</span>
+c_np = a + b
+c_np
+</code></pre>
+<p>请补全以下 <code>MyAdd</code> 模块，并运行代码以检验你的实现是否正确。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyAdd</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>():
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;add&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-comment"># TODO</span>
+    ...
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyAdd, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(a)
+b_tvm = tvm.runtime.tensor(b)
+c_tvm = tvm.runtime.tensor(np.empty((<span class="hljs-number">4</span>, <span class="hljs-number">4</span>), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;add&quot;</span>](a_tvm, b_tvm, c_tvm)
+np.testing.assert_allclose(c_tvm.numpy(), c_np, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<h3 id="练习-2二维卷积2d-convolution">练习 2：二维卷积（2D Convolution）</h3>
+<p>接下来，我们来尝试一个更具挑战性的任务：图像处理中非常常见的二维卷积（2D convolution）。</p>
+<p>以下是采用 NCHW 布局的二维卷积的数学定义：</p>
+<p>\[\operatorname{Conv}[b, k, i, j] = \sum_{di, dj, q} A[b, q, \text{strides} \cdot i + di, \text{strides} \cdot j + dj] \cdot W[k, q, di, dj]\]</p>
+<p>其中，<code>A</code> 表示输入张量，<code>W</code> 表示权重张量，<code>b</code> 是批（batch）索引，<code>k</code> 是输出通道索引，<code>i</code> 和 <code>j</code> 分别是输出图像的高度与宽度索引，<code>di</code> 和 <code>dj</code> 是卷积核权重的空间索引，<code>q</code> 是输入通道索引，<code>strides</code> 表示滤波器窗口的步长。</p>
+<p>在本练习中，我们选取一个规模较小且简单的情形：<code>stride=1, padding=0</code>。</p>
+<pre><code class="hljs language-python">N, CI, H, W, CO, K = <span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-number">8</span>, <span class="hljs-number">8</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>
+OUT_H, OUT_W = H - K + <span class="hljs-number">1</span>, W - K + <span class="hljs-number">1</span>
+data = np.arange(N*CI*H*W).reshape(N, CI, H, W)
+weight = np.arange(CO*CI*K*K).reshape(CO, CI, K, K)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># torch version</span>
+<span class="hljs-keyword">import</span> torch
+data_torch = torch.Tensor(data)
+weight_torch = torch.Tensor(weight)
+conv_torch = torch.nn.functional.conv2d(data_torch, weight_torch)
+conv_torch = conv_torch.numpy().astype(np.int64)
+conv_torch
+</code></pre>
+<p>请补全以下 <code>MyConv</code> 模块，并运行代码以检验你的实现是否正确。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyConv</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">conv</span>():
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;conv&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-comment"># TODO</span>
+    ...
+
+rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyConv, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+data_tvm = tvm.runtime.tensor(data)
+weight_tvm = tvm.runtime.tensor(weight)
+conv_tvm = tvm.runtime.tensor(np.empty((N, CO, OUT_H, OUT_W), dtype=np.int64))
+rt_lib[<span class="hljs-string">&quot;conv&quot;</span>](data_tvm, weight_tvm, conv_tvm)
+np.testing.assert_allclose(conv_tvm.numpy(), conv_torch, rtol=<span class="hljs-number">1e-5</span>)
+</code></pre>
+<h2 id="第二节如何变换-tensorir">第二节：如何变换 TensorIR</h2>
+<p>在前面的课程中，我们学习到 TensorIR 不仅是一种编程语言，更是一种用于程序变换的抽象表示。在本节中，我们来练习对程序进行变换。我们将以 <code>bmm_relu</code>（<code>batched_matmul_relu</code>，批量矩阵乘法接 ReLU 激活）作为研究对象，它是 Transformer 等模型中常见算子的一种变体。</p>
+<h3 id="parallelvectorize-与-unroll"><code>parallel</code>、<code>vectorize</code> 与 <code>unroll</code></h3>
+<p>首先，我们介绍几个新的调度原语：<code>parallel</code>（并行化）、<code>vectorize</code>（向量化）和 <code>unroll</code>（循环展开）。这三个原语作用于循环之上，用于指示该循环的执行方式。示例如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyAdd</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>),
+          C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">4</span></span>), <span class="hljs-string">&quot;int64&quot;</span></span>)</span>):
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;add&quot;</span>})
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">4</span>, <span class="hljs-number">4</span>):
+      <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+        vi = T.axis.spatial(<span class="hljs-number">4</span>, i)
+        vj = T.axis.spatial(<span class="hljs-number">4</span>, j)
+        C[vi, vj] = A[vi, vj] + B[vi, vj]
+
+sch = tvm.s_tir.Schedule(MyAdd)
+block = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>, func_name=<span class="hljs-string">&quot;add&quot;</span>)
+i, j = sch.get_loops(block)
+i0, i1 = sch.split(i, factors=[<span class="hljs-number">2</span>, <span class="hljs-number">2</span>])
+sch.parallel(i0)
+sch.unroll(i1)
+sch.vectorize(j)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<h3 id="练习-3变换批量矩阵乘法程序">练习 3：变换批量矩阵乘法程序</h3>
+<p>现在，让我们回到 <code>bmm_relu</code> 练习。首先来看 <code>bmm</code> 与 <code>relu</code> 的数学定义：</p>
+<ul>
+<li>$Y_{n, i, j} = \sum_k A_{n, i, k} \times B_{n, k, j}$</li>
+<li>$C_{n, i, j} = \operatorname{relu}(Y_{n, i, j}) = \max(Y_{n, i, j}, 0)$</li>
+</ul>
+<p>现在轮到你编写 <code>bmm_relu</code> 的 TensorIR 实现了。下面提供低层 NumPy 函数作为提示：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">lnumpy_mm_relu_v2</span>(<span class="hljs-params">A: np.ndarray, B: np.ndarray, C: np.ndarray</span>):
+    Y = np.empty((<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+    <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">16</span>):
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                    <span class="hljs-keyword">if</span> k == <span class="hljs-number">0</span>:
+                        Y[n, i, j] = <span class="hljs-number">0</span>
+                    Y[n, i, j] = Y[n, i, j] + A[n, i, k] * B[n, k, j]
+    <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">16</span>):
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+            <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+                C[n, i, j] = <span class="hljs-built_in">max</span>(Y[n, i, j], <span class="hljs-number">0</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyBmmRelu</span>:
+<span class="hljs-meta">  @T.prim_func</span>
+  <span class="hljs-keyword">def</span> <span class="hljs-title function_">bmm_relu</span>():
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;bmm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-comment"># TODO</span>
+    ...
+
+sch = tvm.s_tir.Schedule(MyBmmRelu)
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+<span class="hljs-comment"># Also please validate your result</span>
+</code></pre>
+<p>在本练习中，我们将专注于把原始程序变换为一个特定的目标程序。请注意，由于硬件平台不同，该目标程序未必是最优实现；本练习的核心目的是帮助大家掌握如何通过调度原语将程序精确变换为期望的形式。目标程序如下所示：</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">TargetModule</span>:
+<span class="hljs-meta">    @T.prim_func</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">bmm_relu</span>(<span class="hljs-params">A: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), B: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), C: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>) -&gt; <span class="hljs-literal">None</span>:
+        T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;bmm_relu&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+        Y = T.alloc_buffer([<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-keyword">for</span> i0 <span class="hljs-keyword">in</span> T.parallel(<span class="hljs-number">16</span>):
+            <span class="hljs-keyword">for</span> i1, i2_0 <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">16</span>):
+                <span class="hljs-keyword">for</span> ax0_init <span class="hljs-keyword">in</span> T.vectorized(<span class="hljs-number">8</span>):
+                    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y_init&quot;</span>):
+                        n, i = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i0, i1])
+                        j = T.axis.spatial(<span class="hljs-number">128</span>, i2_0 * <span class="hljs-number">8</span> + ax0_init)
+                        Y[n, i, j] = T.float32(<span class="hljs-number">0</span>)
+                <span class="hljs-keyword">for</span> ax1_0 <span class="hljs-keyword">in</span> T.serial(<span class="hljs-number">32</span>):
+                    <span class="hljs-keyword">for</span> ax1_1 <span class="hljs-keyword">in</span> T.unroll(<span class="hljs-number">4</span>):
+                        <span class="hljs-keyword">for</span> ax0 <span class="hljs-keyword">in</span> T.serial(<span class="hljs-number">8</span>):
+                            <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;Y_update&quot;</span>):
+                                n, i = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i0, i1])
+                                j = T.axis.spatial(<span class="hljs-number">128</span>, i2_0 * <span class="hljs-number">8</span> + ax0)
+                                k = T.axis.reduce(<span class="hljs-number">128</span>, ax1_0 * <span class="hljs-number">4</span> + ax1_1)
+                                Y[n, i, j] = Y[n, i, j] + A[n, i, k] * B[n, k, j]
+                <span class="hljs-keyword">for</span> i2_1 <span class="hljs-keyword">in</span> T.vectorized(<span class="hljs-number">8</span>):
+                    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+                        n, i = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i0, i1])
+                        j = T.axis.spatial(<span class="hljs-number">128</span>, i2_0 * <span class="hljs-number">8</span> + i2_1)
+                        C[n, i, j] = T.<span class="hljs-built_in">max</span>(Y[n, i, j], T.float32(<span class="hljs-number">0</span>))
+</code></pre>
+<p>你的任务是将原始程序变换为上述目标程序。</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyBmmRelu)
+<span class="hljs-comment"># <span class="hljs-doctag">TODO:</span> transformations</span>
+<span class="hljs-comment"># Hints: you can use</span>
+<span class="hljs-comment"># `IPython.display.Code(sch.mod.script(), language=&quot;python&quot;)`</span>
+<span class="hljs-comment"># or `print(sch.mod.script())`</span>
+<span class="hljs-comment"># to show the current program at any time during the transformation.</span>
+
+<span class="hljs-comment"># Step 1. Get blocks</span>
+Y = sch.get_sblock(<span class="hljs-string">&quot;Y&quot;</span>, func_name=<span class="hljs-string">&quot;bmm_relu&quot;</span>)
+...
+
+<span class="hljs-comment"># Step 2. Get loops</span>
+b, i, j, k = sch.get_loops(Y)
+...
+
+<span class="hljs-comment"># Step 3. Organize the loops</span>
+k0, k1 = sch.split(k, ...)
+sch.reorder(...)
+sch.compute_at/reverse_compute_at(...)
+...
+
+<span class="hljs-comment"># Step 4. decompose reduction</span>
+Y_init = sch.decompose_reduction(Y, ...)
+...
+
+<span class="hljs-comment"># Step 5. vectorize / parallel / unroll</span>
+sch.vectorize(...)
+sch.parallel(...)
+sch.unroll(...)
+...
+
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p><strong>可选步骤</strong>：如果我们希望确保变换后的程序与给定的目标程序在结构上完全一致，可以使用 <code>assert_structural_equal</code> 进行校验。注意，这一步在本练习中是可选的——只要你能把程序<strong>朝着目标结构</strong>进行变换并获得性能提升，就已经达到练习目的。</p>
+<pre><code class="hljs language-python">tvm.ir.assert_structural_equal(sch.mod, TargetModule)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Pass&quot;</span>)
+</code></pre>
+<h3 id="构建与性能评测">构建与性能评测</h3>
+<p>最后，我们可以编译并评测变换前后程序的执行性能。</p>
+<pre><code class="hljs language-python">before_rt_lib = tvm.<span class="hljs-built_in">compile</span>(MyBmmRelu, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+after_rt_lib = tvm.<span class="hljs-built_in">compile</span>(sch.mod, target=<span class="hljs-string">&quot;llvm&quot;</span>)
+a_tvm = tvm.runtime.tensor(np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+b_tvm = tvm.runtime.tensor(np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+c_tvm = tvm.runtime.tensor(np.random.rand(<span class="hljs-number">16</span>, <span class="hljs-number">128</span>, <span class="hljs-number">128</span>).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+after_rt_lib[<span class="hljs-string">&quot;bmm_relu&quot;</span>](a_tvm, b_tvm, c_tvm)
+before_timer = before_rt_lib.mod.time_evaluator(<span class="hljs-string">&quot;bmm_relu&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Before transformation:&quot;</span>)
+<span class="hljs-built_in">print</span>(before_timer(a_tvm, b_tvm, c_tvm))
+
+f_timer = after_rt_lib.mod.time_evaluator(<span class="hljs-string">&quot;bmm_relu&quot;</span>, tvm.cpu())
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;After transformation:&quot;</span>)
+<span class="hljs-built_in">print</span>(f_timer(a_tvm, b_tvm, c_tvm))
+</code></pre>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../tensor-case-study/"><span class="pager-dir">← 上一章 (Ch 2.2)</span><span class="pager-title">TensorIR 变换与实战案例</span></a>
+        <a class="pager-card next" href="../end-to-end/"><span class="pager-dir">下一章 (Ch 3.1) →</span><span class="pager-title">端到端模型执行（Relax）</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#第一节如何编写-tensorir">第一节：如何编写 TensorIR</a></li><li class="toc-h3"><a href="#示例逐元素加法">示例：逐元素加法</a></li><li class="toc-h3"><a href="#练习-1广播加法broadcast-add">练习 1：广播加法（Broadcast Add）</a></li><li class="toc-h3"><a href="#练习-2二维卷积2d-convolution">练习 2：二维卷积（2D Convolution）</a></li><li class="toc-h2"><a href="#第二节如何变换-tensorir">第二节：如何变换 TensorIR</a></li><li class="toc-h3"><a href="#parallelvectorize-与-unroll">parallel、vectorize 与 unroll</a></li><li class="toc-h3"><a href="#练习-3变换批量矩阵乘法程序">练习 3：变换批量矩阵乘法程序</a></li><li class="toc-h3"><a href="#构建与性能评测">构建与性能评测</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

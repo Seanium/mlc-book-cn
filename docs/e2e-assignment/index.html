@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 3 章（下）：端到端模型编译实战作业精解 · 完整译文版 · MLC Book</title>
+  <meta name="description" content="从 FashionMNIST MLP 到自定义 IRModule 算子替换与性能评测" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>完整译文版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/e2e-assignment/" class="">交互精学版</a>
+        <a href="./" class="active">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link active" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 3.2 · 完整译文版</div>
+        <h1 class="chapter-title">第 3 章（下）：端到端模型编译实战作业精解</h1>
+        <p class="chapter-subtitle">从 FashionMNIST MLP 到自定义 IRModule 算子替换与性能评测</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../guide/e2e-assignment/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本作业将带你完成一个端到端机器学习模型在 MLC（TVM Relax / TensorIR）中的完整执行流程：从准备一个预训练的 PyTorch 图像分类模型开始，依次完成使用 <code>BlockBuilder</code> 与 <code>emit_te</code> 将模型导入为 <code>IRModule</code>、通过外部函数调用集成厂商库（Vendor Library），以及在端到端 <code>IRModule</code> 中对 <code>conv2d</code> 张量程序实施调度变换与等价性验证。</p>
+<h2 id="第一节模型准备">第一节：模型准备</h2>
+<p>为了让你熟悉使用 MLC 构建与操作端到端模型的完整流程，我们先从一个简单的图像分类模型入手。</p>
+<p>首先使用以下命令安装所需的软件包。</p>
+<pre><code class="hljs language-python">!python3 -m pip install --pre -U -f https://mlc.ai/wheels mlc-ai-nightly-cpu
+!python3 -m pip install torch torchvision torchaudio torchsummary --extra-index-url https://download.pytorch.org/whl/cpu
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> pickle <span class="hljs-keyword">as</span> pkl
+<span class="hljs-keyword">import</span> torch
+<span class="hljs-keyword">import</span> torch.nn.functional <span class="hljs-keyword">as</span> F
+<span class="hljs-keyword">import</span> torchvision
+<span class="hljs-keyword">import</span> tvm
+<span class="hljs-keyword">import</span> tvm.testing
+
+<span class="hljs-keyword">from</span> matplotlib <span class="hljs-keyword">import</span> pyplot <span class="hljs-keyword">as</span> plt
+<span class="hljs-keyword">from</span> torch <span class="hljs-keyword">import</span> nn
+<span class="hljs-keyword">from</span> torchvision <span class="hljs-keyword">import</span> transforms
+<span class="hljs-keyword">from</span> tvm <span class="hljs-keyword">import</span> topi, relax, te
+<span class="hljs-keyword">from</span> tvm.script <span class="hljs-keyword">import</span> tirx <span class="hljs-keyword">as</span> T, relax <span class="hljs-keyword">as</span> R
+
+</code></pre>
+<p>下面是在 PyTorch 中定义的模型。它接收一个批次（batch）的图像作为输入，并依次通过卷积层、激活层、池化层和全连接层。</p>
+<pre><code class="hljs language-python">batch_size = <span class="hljs-number">4</span>
+input_shape = (batch_size, <span class="hljs-number">1</span>, <span class="hljs-number">28</span>, <span class="hljs-number">28</span>)  <span class="hljs-comment"># NCHW layout</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">pytorch_model</span>():
+    <span class="hljs-built_in">list</span> = []
+    <span class="hljs-built_in">list</span>.append(nn.Conv2d(in_channels=<span class="hljs-number">1</span>, out_channels=<span class="hljs-number">32</span>, kernel_size=(<span class="hljs-number">3</span>, <span class="hljs-number">3</span>), bias=<span class="hljs-literal">True</span>))
+    <span class="hljs-built_in">list</span>.append(nn.ReLU())
+    <span class="hljs-built_in">list</span>.append(nn.MaxPool2d(kernel_size=(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>)))
+    <span class="hljs-built_in">list</span>.append(nn.Flatten())
+    <span class="hljs-built_in">list</span>.append(nn.Linear(in_features=<span class="hljs-number">5408</span>, out_features=<span class="hljs-number">100</span>, bias=<span class="hljs-literal">True</span>))
+    <span class="hljs-built_in">list</span>.append(nn.ReLU())
+    <span class="hljs-built_in">list</span>.append(nn.Linear(in_features=<span class="hljs-number">100</span>, out_features=<span class="hljs-number">10</span>, bias=<span class="hljs-literal">True</span>))
+    <span class="hljs-built_in">list</span>.append(nn.Softmax(dim=<span class="hljs-number">1</span>))
+
+    model = nn.Sequential(*<span class="hljs-built_in">list</span>).cpu()
+    name_map = {
+        <span class="hljs-string">&quot;0.weight&quot;</span>: <span class="hljs-string">&quot;conv2d_weight&quot;</span>,
+        <span class="hljs-string">&quot;0.bias&quot;</span>: <span class="hljs-string">&quot;conv2d_bias&quot;</span>,
+        <span class="hljs-string">&quot;4.weight&quot;</span>: <span class="hljs-string">&quot;linear0_weight&quot;</span>,
+        <span class="hljs-string">&quot;4.bias&quot;</span>: <span class="hljs-string">&quot;linear0_bias&quot;</span>,
+        <span class="hljs-string">&quot;6.weight&quot;</span>: <span class="hljs-string">&quot;linear1_weight&quot;</span>,
+        <span class="hljs-string">&quot;6.bias&quot;</span>: <span class="hljs-string">&quot;linear1_bias&quot;</span>,
+    }
+    <span class="hljs-keyword">for</span> name, param <span class="hljs-keyword">in</span> model.named_parameters():
+        param.data = torch.from_numpy(weight_map[name_map[name]]).cpu()
+    <span class="hljs-keyword">return</span> model
+
+</code></pre>
+<p>我们为该模型提供了一份在 Fashion MNIST 数据集上预训练好的权重字典（weight map）。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Hide outputs</span>
+!wget -nc https://github.com/mlc-ai/web-data/raw/main/models/fasionmnist_mlp_assignment_params.pkl
+</code></pre>
+<p>可以看到，它在测试集上的准确率约为 84%。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Load the weight map from file.</span>
+<span class="hljs-comment"># The prediction accuracy of the weight map on test data is around 83.3%.</span>
+weight_map = pkl.load(<span class="hljs-built_in">open</span>(<span class="hljs-string">&quot;fasionmnist_mlp_assignment_params.pkl&quot;</span>, <span class="hljs-string">&quot;rb&quot;</span>))
+class_names = [<span class="hljs-string">&#x27;T-shirt/top&#x27;</span>, <span class="hljs-string">&#x27;Trouser&#x27;</span>, <span class="hljs-string">&#x27;Pullover&#x27;</span>, <span class="hljs-string">&#x27;Dress&#x27;</span>, <span class="hljs-string">&#x27;Coat&#x27;</span>,
+               <span class="hljs-string">&#x27;Sandal&#x27;</span>, <span class="hljs-string">&#x27;Shirt&#x27;</span>, <span class="hljs-string">&#x27;Sneaker&#x27;</span>, <span class="hljs-string">&#x27;Bag&#x27;</span>, <span class="hljs-string">&#x27;Ankle boot&#x27;</span>]
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">test</span>(<span class="hljs-params">model, test_loader</span>):
+    model.<span class="hljs-built_in">eval</span>()
+    test_loss = <span class="hljs-number">0</span>
+    correct = <span class="hljs-number">0</span>
+    <span class="hljs-keyword">with</span> torch.no_grad():
+        print_img = <span class="hljs-literal">True</span>
+        <span class="hljs-keyword">for</span> data, label <span class="hljs-keyword">in</span> test_loader:
+            data, label = data.cpu(), label.cpu()
+            output = model(data)
+            <span class="hljs-comment"># sum up batch loss</span>
+            test_loss += F.nll_loss(output, label, reduction=<span class="hljs-string">&quot;sum&quot;</span>).item()
+            <span class="hljs-comment"># get the index of the max log-probability</span>
+            pred = output.argmax(dim=<span class="hljs-number">1</span>, keepdim=<span class="hljs-literal">True</span>)
+            <span class="hljs-keyword">if</span> print_img:
+                imshow(data[<span class="hljs-number">0</span>])
+                <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;predict: {}, label: {}&quot;</span>.<span class="hljs-built_in">format</span>(class_names[pred[<span class="hljs-number">0</span>][<span class="hljs-number">0</span>]], class_names[label[<span class="hljs-number">0</span>]]))
+                print_img = <span class="hljs-literal">False</span>
+            correct += pred.eq(label.view_as(pred)).<span class="hljs-built_in">sum</span>().item()
+
+    test_loss /= <span class="hljs-built_in">len</span>(test_loader.dataset)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\nTest set: Average loss: {:.4f}, Accuracy: {}/{} ({:.0f}%)\n&quot;</span>.<span class="hljs-built_in">format</span>(
+        test_loss, correct, <span class="hljs-built_in">len</span>(test_loader.dataset),
+        <span class="hljs-number">100.</span> * correct / <span class="hljs-built_in">len</span>(test_loader.dataset)))
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">imshow</span>(<span class="hljs-params">img</span>):
+    img = img / <span class="hljs-number">2</span> + <span class="hljs-number">0.5</span>
+    npimg = img.numpy()
+    plt.imshow(np.transpose(npimg, (<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">0</span>)))
+    plt.show()
+
+
+test_data = torchvision.datasets.FashionMNIST(
+    <span class="hljs-string">&quot;./data&quot;</span>,
+    download=<span class="hljs-literal">True</span>,
+    train=<span class="hljs-literal">False</span>,
+    transform=transforms.Compose([transforms.ToTensor()])
+)
+test_loader = torch.utils.data.DataLoader(
+    test_data, batch_size=batch_size, shuffle=<span class="hljs-literal">False</span>)
+test(pytorch_model(), test_loader)
+
+</code></pre>
+<h2 id="第二节从-pytorch-导入模型">第二节：从 PyTorch 导入模型</h2>
+<p>为了查看该端到端模型对应的 MLC 抽象表示，我们需要从 PyTorch 中将其导入并转换为 TVMScript 实现。然而，手工完成这一过程十分困难。正如你在习题 1 中可能已经体会到的那样，为模型的每一层手动编写元张量函数（primitive tensor function）需要大量的工程精力。而且手工编写极易出错——试想当你写完几十行代码后发现实现里潜藏着某个微小 bug 时，排查定位将会非常令人头疼。</p>
+<p>幸运的是，TVM 提供了一种简便得多的方法：通过实用工具 <code>relax.BlockBuilder</code>，我们可以从一个空的 <code>IRModule</code> 出发，逐步构建端到端模型。（回顾第 4 讲中我们介绍过的计算图层级 MLC 抽象 Relax 的数据流块设计；这里的“<code>BlockBuilder</code>”中的“Block”指的正是 Relax 函数中的数据流块 dataflow block。）</p>
+<p>具体来说，<code>BlockBuilder</code> 提供了一个 <code>emit_te</code> API，可以将张量表达式（Tensor Expression，第 3 讲中介绍过）形式的算子描述转换为对该算子对应 TensorIR 函数的 <code>call_tir</code> 调用（<code>call_tir</code> 同样已在第 4 讲中介绍）。相比于手工编写 TensorIR 函数，编写其张量表达式描述只需寥寥数行代码，大幅降低了工程工作量，也不容易出错。</p>
+<p><code>emit_te</code> 的函数签名为 <code>emit_te(func, *input)</code>，其中 <code>func</code> 是一个返回张量表达式算子描述的函数，<code>*input</code> 则是传递给 <code>func</code> 的输入参数。</p>
+<p>我们先来看一个入门示例。在下面的代码块中，<code>relu</code> 是一个返回 ReLU 算子张量表达式描述的函数。为了构造一个执行单个 ReLU 算子的 Relax 函数，我们在 <code>emit_te_example</code> 中首先创建一个 <code>BlockBuilder</code> 实例 <code>bb</code>，并定义一个二维 <code>128x128</code> 张量变量 <code>x</code>，它将作为 ReLU 算子的输入张量（同时也是该 Relax 函数的输入）。</p>
+<p>随后，我们使用 <code>with bb.function(name, [*input])</code> API 构造一个以 <code>x</code> 为输入的 Relax 函数 <code>main</code>，接着构建一个数据流块（dataflow block）。在数据流块内部，我们首先通过 <code>emit_te</code> 发出一次对 ReLU 算子 TensorIR 实现的 <code>call_tir</code> 调用。下面的 <code>emit_te</code> 会在 <code>IRModule</code> 中生成一个名为 <code>relu</code> 的 TensorIR 函数，并在数据流块中添加一条 <code>call_tir(relu, (x,), out_sinfo=R.Tensor((128, 128), dtype=&quot;float32&quot;))</code> 操作，紧接着是函数返回。</p>
+<p>完成上述构造后，<code>BlockBuilder</code> 实例 <code>bb</code> 中便保存了构建好的 <code>IRModule</code>，可以通过 <code>bb.get()</code> 获取。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">relu</span>(<span class="hljs-params">A</span>):
+    B = te.compute(shape=(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), fcompute=<span class="hljs-keyword">lambda</span> i, j: te.<span class="hljs-built_in">max</span>(A[i, j], <span class="hljs-number">0</span>), name=<span class="hljs-string">&quot;B&quot;</span>)
+    <span class="hljs-keyword">return</span> B
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">emit_te_example</span>():
+    bb = relax.BlockBuilder()
+    x = relax.Var(<span class="hljs-string">&quot;x&quot;</span>, relax.TensorStructInfo((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>), <span class="hljs-string">&quot;float32&quot;</span>))
+    <span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>, [x]):
+        <span class="hljs-keyword">with</span> bb.dataflow():
+            lv0 = bb.emit_te(relu, x)
+            gv = bb.emit_output(lv0)
+        bb.emit_func_output(gv)
+    <span class="hljs-keyword">return</span> bb.get()
+
+</code></pre>
+<p>函数 <code>emit_te_example</code> 将构造好的 <code>IRModule</code> 作为输出返回。为了观察 <code>BlockBuilder</code> 构造出的结果，我们将其打印出来。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> IPython
+
+mod = emit_te_example()
+IPython.display.Code(mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+
+</code></pre>
+<p>可以看到，<code>BlockBuilder</code> 生成的 <code>IRModule</code> 确实包含了一个 ReLU 的 TensorIR 实现，以及一个通过 <code>call_tir</code> 调用该 ReLU 实现的 Relax 函数。</p>
+<p>现在轮到你使用 <code>BlockBuilder</code> 和 <code>emit_te</code> 来创建一个与上文所定义 PyTorch 模型等价的 <code>IRModule</code>。你可以自己为所有算子编写张量表达式描述；此外，TVM 还提供了 TOPI（TVM Operator Inventory 的缩写）算子库，封装了各类常见算子的张量表达式描述。我们也鼓励你查阅 <a href="https://tvm.apache.org/docs/reference/api/python/topi.html">TOPI 官方文档</a>，探索如何调用它们。下面已经为你准备好了测试函数，可以方便地验证你所构建 <code>IRModule</code> 的正确性。</p>
+<p>请注意，模型中的每一个 <code>Conv2d</code> 层和线性层（<code>Linear</code>）都包含偏置加法（bias add），这一点必须在你构造的 <code>IRModule</code> 中体现出来。</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">create_model_via_emit_te</span>():
+    bb = relax.BlockBuilder()
+    x = relax.Var(<span class="hljs-string">&quot;x&quot;</span>, relax.TensorStructInfo(input_shape, <span class="hljs-string">&quot;float32&quot;</span>))
+
+    conv2d_weight = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    conv2d_bias = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">32</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear0_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear0_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">100</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear1_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear1_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+
+    <span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>, [x]):
+        <span class="hljs-keyword">with</span> bb.dataflow():
+            <span class="hljs-comment"># TODO</span>
+            ...
+        bb.emit_func_output(gv)
+
+    <span class="hljs-keyword">return</span> bb.get()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">build_mod</span>(<span class="hljs-params">mod</span>):
+    target = tvm.target.Target(<span class="hljs-string">&quot;llvm&quot;</span>, host=<span class="hljs-string">&quot;llvm&quot;</span>)
+    <span class="hljs-built_in">exec</span> = tvm.<span class="hljs-built_in">compile</span>(mod, target)
+    dev = tvm.cpu()
+    vm = relax.VirtualMachine(<span class="hljs-built_in">exec</span>, dev)
+    <span class="hljs-keyword">return</span> vm
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">check_equivalence</span>(<span class="hljs-params">mod, torch_model, test_loader</span>):
+    torch_model.<span class="hljs-built_in">eval</span>()
+    <span class="hljs-keyword">with</span> torch.no_grad():
+        rt_mod = build_mod(mod)
+        <span class="hljs-keyword">for</span> data, label <span class="hljs-keyword">in</span> test_loader:
+            data, label = data.cpu(), label.cpu()
+            output_from_pytorch = torch_model(data).numpy()
+            output_from_relax = rt_mod[<span class="hljs-string">&quot;main&quot;</span>](tvm.runtime.tensor(data.numpy())).numpy()
+            tvm.testing.assert_allclose(output_from_pytorch, output_from_relax, rtol=<span class="hljs-number">1e-4</span>)
+
+
+test_data = torchvision.datasets.FashionMNIST(
+    <span class="hljs-string">&quot;./data&quot;</span>,
+    download=<span class="hljs-literal">True</span>,
+    train=<span class="hljs-literal">False</span>,
+    transform=transforms.Compose([transforms.ToTensor()])
+)
+test_loader = torch.utils.data.DataLoader(test_data, batch_size=batch_size, shuffle=<span class="hljs-literal">False</span>)
+
+mod = create_model_via_emit_te()
+torch_model = pytorch_model()
+
+check_equivalence(mod, torch_model, test_loader)
+IPython.display.Code(mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+
+</code></pre>
+<h2 id="第三节使用厂商库">第三节：使用厂商库</h2>
+<p>正如我们在第 4 讲中所讨论的，我们可以将 PyTorch 函数集成到 <code>IRModule</code> 中。具体步骤包括：注册一个外部运行时函数（external runtime function），并在 <code>IRModule</code> 内部通过 <code>call_tir</code> 对其进行调用。</p>
+<p>下面是一个使用 PyTorch 矩阵乘法（<code>torch.mm</code>）和加法（<code>torch.add</code>）实现线性层的示例。你也可以在第 4 讲的笔记中找到相同的例子。</p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.register_global_func(<span class="hljs-params"><span class="hljs-string">&quot;env.linear&quot;</span>, override=<span class="hljs-literal">True</span></span>)</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">torch_linear</span>(<span class="hljs-params">x: tvm.runtime.Tensor,
+                 w: tvm.runtime.Tensor,
+                 b: tvm.runtime.Tensor,
+                 out: tvm.runtime.Tensor</span>):
+    x_torch = torch.from_dlpack(x)
+    w_torch = torch.from_dlpack(w)
+    b_torch = torch.from_dlpack(b)
+    out_torch = torch.from_dlpack(out)
+    torch.mm(x_torch, w_torch.T, out=out_torch)
+    torch.add(out_torch, b_torch, out=out_torch)
+
+
+<span class="hljs-meta">@tvm.script.ir_module</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MyModuleWithExternCall</span>:
+<span class="hljs-meta">    @R.function</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">x: Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">1</span>, <span class="hljs-number">784</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             w0: Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>, <span class="hljs-number">784</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>),
+             b0: Tensor(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">128</span>,</span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>):
+        <span class="hljs-comment"># block 0</span>
+        <span class="hljs-keyword">with</span> R.dataflow():
+            lv0 = R.call_tir(<span class="hljs-string">&quot;env.linear&quot;</span>, (x, w0, b0), out_sinfo=R.Tensor((<span class="hljs-number">1</span>, <span class="hljs-number">128</span>), dtype=<span class="hljs-string">&quot;float32&quot;</span>))
+            ...
+        <span class="hljs-keyword">return</span> ...
+</code></pre>
+<p>请你为第二节中所创建 <code>IRModule</code> 里的卷积层注册外部函数。你需要使用 NumPy 或 PyTorch 作为该外部函数的底层实现。</p>
+<p>你可以使用 <code>BlockBuilder.emit</code> 直接向正在构造的 Relax 函数末尾添加一条 <code>call_tir</code> 操作。</p>
+<pre><code class="hljs language-python">
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">create_model_with_torch_func</span>():
+    bb = relax.BlockBuilder()
+
+    x = relax.Var(<span class="hljs-string">&quot;x&quot;</span>, relax.TensorStructInfo(input_shape, <span class="hljs-string">&quot;float32&quot;</span>))
+
+    conv2d_weight = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    conv2d_bias = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">32</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear0_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear0_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">100</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear1_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear1_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+
+    <span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>, [x]):
+        <span class="hljs-keyword">with</span> bb.dataflow():
+            <span class="hljs-comment"># TODO</span>
+            ...
+        bb.emit_func_output(gv)
+
+    <span class="hljs-keyword">return</span> bb.get()
+
+
+test_loader = torch.utils.data.DataLoader(test_data, batch_size=batch_size, shuffle=<span class="hljs-literal">False</span>)
+mod = create_model_with_torch_func()
+check_equivalence(mod, torch_model, test_loader)
+
+</code></pre>
+<h2 id="第四节端到端模型中的程序变换">第四节：端到端模型中的程序变换</h2>
+<p>在习题 1 中，我们学习了如何对单个 TensorIR 函数进行变换。在端到端模型中执行程序变换的过程与此类似。</p>
+<p>相比于批量矩阵乘法（batch matmul）程序，这一次我们将聚焦于一个更具挑战性的算子：<code>conv2d</code>。</p>
+<p>在开始之前，我们先介绍两个新的调度原语：</p>
+<ul>
+<li><code>compute_inline</code>：将一个块（block）内联到另一个消费者块中，从而减少中间内存占用与访存次数。</li>
+<li><code>fuse</code>：<code>split</code> 的逆操作，用于将多个循环轴融合为一个轴。此处 <code>fuse</code> 常与 <code>parallel</code> / <code>vectorize</code> / <code>unroll</code> 配合使用，以进一步提升并行度。</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">before_inline</span>(<span class="hljs-params">a: T.handle, c: T.handle</span>) -&gt; <span class="hljs-literal">None</span>:
+    A = T.match_buffer(a, (<span class="hljs-number">128</span>, <span class="hljs-number">128</span>))
+    B = T.alloc_buffer((<span class="hljs-number">128</span>, <span class="hljs-number">128</span>))
+    C = T.match_buffer(c, (<span class="hljs-number">128</span>, <span class="hljs-number">128</span>))
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;B&quot;</span>):
+            vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+            B[vi, vj] = A[vi, vj] * <span class="hljs-number">2.0</span>
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;C&quot;</span>):
+            vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+            C[vi, vj] = B[vi, vj] + <span class="hljs-number">1.0</span>
+
+
+sch = tvm.s_tir.Schedule(before_inline)
+sch.compute_inline(sch.get_sblock(<span class="hljs-string">&quot;B&quot;</span>))
+IPython.display.Code(sch.mod[<span class="hljs-string">&quot;main&quot;</span>].script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">before_fuse</span>(<span class="hljs-params">a: T.handle, b: T.handle</span>) -&gt; <span class="hljs-literal">None</span>:
+    A = T.match_buffer(a, (<span class="hljs-number">128</span>, <span class="hljs-number">128</span>))
+    B = T.match_buffer(b, (<span class="hljs-number">128</span>, <span class="hljs-number">128</span>))
+    <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>):
+        <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;B&quot;</span>):
+            vi, vj = T.axis.remap(<span class="hljs-string">&quot;SS&quot;</span>, [i, j])
+            B[vi, vj] = A[vi, vj] * <span class="hljs-number">2.0</span>
+
+
+sch = tvm.s_tir.Schedule(before_fuse)
+i, j = sch.get_loops(sch.get_sblock(<span class="hljs-string">&quot;B&quot;</span>))
+sch.fuse(i, j)
+IPython.display.Code(sch.mod[<span class="hljs-string">&quot;main&quot;</span>].script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+
+</code></pre>
+<p>现在，我们先为整个 <code>IRModule</code> 创建一个调度器（schedule），再对其中的 <code>conv2d</code> TensorIR 函数进行变换。与习题 1 类似，我们为你提供了一个目标函数（<code>target_func</code>）。但请注意，该目标函数并<strong>不</strong>作为唯一的“标准变换答案”，原因如下：</p>
+<ul>
+<li>它未必在所有硬件平台上都具备最优性能；</li>
+<li>原始的 <code>conv2d</code> TensorIR 实现本身会因你在第二节中编写的张量表达式描述不同而有所差异：
+<ul>
+<li>如果你在张量表达式中将 <code>conv2d</code> 计算与偏置（bias）计算描述在一起，那么目标 TensorIR 函数的末尾应当还存在一个用于计算偏置的块；</li>
+<li>如果你将 <code>conv2d</code> 与偏置计算分开描述，或者使用了 TOPI 提供的 <code>conv2d</code>，那么目标函数的末尾就不会包含偏置块。下面的目标函数对应的原始函数正是由 TOPI 的 <code>conv2d</code> 生成的。</li>
+</ul>
+</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-meta">@T.prim_func</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">target_func</span>(<span class="hljs-params">rxplaceholder: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">1</span>, <span class="hljs-number">28</span>, <span class="hljs-number">28</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), rxplaceholder_1: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">32</span>, <span class="hljs-number">1</span>, <span class="hljs-number">3</span>, <span class="hljs-number">3</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>), conv2d_nchw: T.Buffer(<span class="hljs-params">(<span class="hljs-params"><span class="hljs-number">4</span>, <span class="hljs-number">32</span>, <span class="hljs-number">26</span>, <span class="hljs-number">26</span></span>), <span class="hljs-string">&quot;float32&quot;</span></span>)</span>) -&gt; <span class="hljs-literal">None</span>:
+    T.func_attr({<span class="hljs-string">&quot;global_symbol&quot;</span>: <span class="hljs-string">&quot;conv2d&quot;</span>, <span class="hljs-string">&quot;tirx.noalias&quot;</span>: <span class="hljs-literal">True</span>})
+    <span class="hljs-comment"># body</span>
+    <span class="hljs-comment"># with T.sblock(&quot;root&quot;)</span>
+    <span class="hljs-keyword">for</span> i0_0_i1_0_i2_0_i3_0_fused <span class="hljs-keyword">in</span> T.parallel(<span class="hljs-number">2704</span>):
+        <span class="hljs-keyword">for</span> i0_1_i1_1_fused_init <span class="hljs-keyword">in</span> T.unroll(<span class="hljs-number">8</span>):
+            <span class="hljs-keyword">for</span> i2_1_i3_1_fused_init <span class="hljs-keyword">in</span> T.vectorized(<span class="hljs-number">4</span>):
+                <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;conv2d_nchw_init&quot;</span>):
+                    nn = T.axis.spatial(
+                        <span class="hljs-number">4</span>, i0_0_i1_0_i2_0_i3_0_fused // <span class="hljs-number">1352</span> * <span class="hljs-number">2</span> + i0_1_i1_1_fused_init // <span class="hljs-number">4</span>)
+                    ff = T.axis.spatial(
+                        <span class="hljs-number">32</span>, i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">1352</span> // <span class="hljs-number">169</span> * <span class="hljs-number">4</span> + i0_1_i1_1_fused_init % <span class="hljs-number">4</span>)
+                    yy = T.axis.spatial(
+                        <span class="hljs-number">26</span>, i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">169</span> // <span class="hljs-number">13</span> * <span class="hljs-number">2</span> + i2_1_i3_1_fused_init // <span class="hljs-number">2</span>)
+                    xx = T.axis.spatial(
+                        <span class="hljs-number">26</span>, i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">13</span> * <span class="hljs-number">2</span> + i2_1_i3_1_fused_init % <span class="hljs-number">2</span>)
+                    T.reads()
+                    T.writes(conv2d_nchw[nn, ff, yy, xx])
+                    conv2d_nchw[nn, ff, yy, xx] = T.float32(<span class="hljs-number">0</span>)
+        <span class="hljs-keyword">for</span> i4, i5, i6 <span class="hljs-keyword">in</span> T.grid(<span class="hljs-number">1</span>, <span class="hljs-number">3</span>, <span class="hljs-number">3</span>):
+            <span class="hljs-keyword">for</span> i0_1_i1_1_fused <span class="hljs-keyword">in</span> T.unroll(<span class="hljs-number">8</span>):
+                <span class="hljs-keyword">for</span> i2_1_i3_1_fused <span class="hljs-keyword">in</span> T.vectorized(<span class="hljs-number">4</span>):
+                    <span class="hljs-keyword">with</span> T.sblock(<span class="hljs-string">&quot;conv2d_nchw_update&quot;</span>):
+                        nn = T.axis.spatial(
+                            <span class="hljs-number">4</span>, i0_0_i1_0_i2_0_i3_0_fused // <span class="hljs-number">1352</span> * <span class="hljs-number">2</span> + i0_1_i1_1_fused // <span class="hljs-number">4</span>)
+                        ff = T.axis.spatial(
+                            <span class="hljs-number">32</span>, i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">1352</span> // <span class="hljs-number">169</span> * <span class="hljs-number">4</span> + i0_1_i1_1_fused % <span class="hljs-number">4</span>)
+                        yy = T.axis.spatial(
+                            <span class="hljs-number">26</span>, i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">169</span> // <span class="hljs-number">13</span> * <span class="hljs-number">2</span> + i2_1_i3_1_fused // <span class="hljs-number">2</span>)
+                        xx = T.axis.spatial(
+                            <span class="hljs-number">26</span>, i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">13</span> * <span class="hljs-number">2</span> + i2_1_i3_1_fused % <span class="hljs-number">2</span>)
+                        rc, ry, rx = T.axis.remap(<span class="hljs-string">&quot;RRR&quot;</span>, [i4, i5, i6])
+                        T.reads(conv2d_nchw[nn, ff, yy, xx], rxplaceholder[nn,
+                                rc, yy + ry, xx + rx], rxplaceholder_1[ff, rc, ry, rx])
+                        T.writes(conv2d_nchw[nn, ff, yy, xx])
+                        conv2d_nchw[nn, ff, yy, xx] = conv2d_nchw[nn, ff, yy, xx] + \
+                            rxplaceholder[nn, rc, yy + ry, xx +
+                                          rx] * rxplaceholder_1[ff, rc, ry, rx]
+</code></pre>
+<p>与习题 1 不同，这一次调度器是针对整个 <code>IRModule</code> 而不是单个 TensorIR 函数创建的。因此，在使用 <code>sch.get_block</code>（在当前 <code>s_tir</code> API 中对应 <code>sch.get_sblock</code>）时，必须同时指定具体的函数名，如下所示。</p>
+<pre><code class="hljs language-python">mod = create_model_via_emit_te()
+sch = tvm.s_tir.Schedule(mod)
+<span class="hljs-comment"># TODO</span>
+<span class="hljs-comment"># Step 1. Get blocks</span>
+<span class="hljs-comment"># block = sch.get_sblock(name=&quot;your_block_name&quot;, func_name=&quot;your_function_name&quot;)</span>
+
+<span class="hljs-comment"># Step 2. Inline the padding block (if exists)</span>
+
+<span class="hljs-comment"># Step 3. Get loops</span>
+
+<span class="hljs-comment"># Step 4. Organize the loops</span>
+
+<span class="hljs-comment"># Step 5. decompose reduction</span>
+
+<span class="hljs-comment"># Step 6. fuse + vectorize / fuse + parallel / fuse + unroll</span>
+
+IPython.display.Code(sch.mod.script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+
+</code></pre>
+<p>同样地，我们可以对变换后的 <code>IRModule</code> 进行正确性测试。</p>
+<pre><code class="hljs language-python">test_loader = torch.utils.data.DataLoader(test_data, batch_size=batch_size, shuffle=<span class="hljs-literal">False</span>)
+check_equivalence(sch.mod, torch_model, test_loader)
+
+</code></pre>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../end-to-end/"><span class="pager-dir">← 上一章 (Ch 3.1)</span><span class="pager-title">端到端模型执行（Relax）</span></a>
+        <a class="pager-card next" href="../auto-program-optimization/"><span class="pager-dir">下一章 (Ch 4) →</span><span class="pager-title">自动程序优化与搜索</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#第一节模型准备">第一节：模型准备</a></li><li class="toc-h2"><a href="#第二节从-pytorch-导入模型">第二节：从 PyTorch 导入模型</a></li><li class="toc-h2"><a href="#第三节使用厂商库">第三节：使用厂商库</a></li><li class="toc-h2"><a href="#第四节端到端模型中的程序变换">第四节：端到端模型中的程序变换</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 6 章（上）：GPU 架构映射、线程绑定与向量化访存 · 交互精学版 · MLC Book</title>
+  <meta name="description" content="blockIdx/threadIdx 绑定、窗口化滑窗、局部性优化与矩阵乘初步加速" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../gpu-part1/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link active" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 6.1 · 交互精学版</div>
+        <h1 class="chapter-title">第 6 章（上）：GPU 架构映射、线程绑定与向量化访存</h1>
+        <p class="chapter-subtitle">blockIdx/threadIdx 绑定、窗口化滑窗、局部性优化与矩阵乘初步加速</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../gpu-part1/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>从 CPU 转向 GPU 并不是简单地更换编译目标，而是计算范式与存储层级的根本跃迁：CPU 依赖少量高主频核心与大容量的硬件自动缓存（L1/L2/L3），而 GPU 依赖数千至上万个并发线程（SIMT 执行模型）以及由编译器显式管理的片上存储器（寄存器文件与共享内存）。本精学指南将沿原书脉络，从向量加法、一维滑动窗口求和到矩阵乘法（GEMM）的两级分块与 MetaSchedule 自动调优，逐层拆解 <strong>SIMT 线程映射代数</strong>、<strong>滑动窗口 Halo 与存储压缩推导</strong>、<strong>全局内存合并访存（Coalescing）字节级分析</strong>，以及 <strong>两级分块算术强度（Arithmetic Intensity）闭环计算</strong>。</p>
+<h2 id="一gpu-硬件架构与-simt-线程映射代数">一、GPU 硬件架构与 SIMT 线程映射代数</h2>
+<p>在编写任何 GPU TensorIR 调度原语之前，必须先将抽象的循环迭代空间与 GPU 的三级物理/执行层级建立严格的一一对应关系。</p>
+<figure class="book-figure"><img src="../../assets/images/gpu_arch.png" alt="GPU 硬件架构概览（流式多处理器与计算核心层级）" loading="lazy" /><figcaption>GPU 硬件架构概览（流式多处理器与计算核心层级）</figcaption></figure>
+<figure class="book-figure"><img src="../../assets/images/gpu_stream_processors.png" alt="GPU 流式多处理器与线程块/共享内存映射关系" loading="lazy" /><figcaption>GPU 流式多处理器与线程块/共享内存映射关系</figcaption></figure>
+<h3 id="11-逻辑执行层级物理硬件与-tvm-scope-的严格映射">1.1 逻辑执行层级、物理硬件与 TVM Scope 的严格映射</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">逻辑概念（CUDA 术语）</th>
+<th style="text-align:left">TVM TensorIR 原语 / 轴标签</th>
+<th style="text-align:left">物理硬件承载体</th>
+<th style="text-align:left">对应存储层级与生命周期</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Grid（网格）</strong></td>
+<td style="text-align:left">核函数启动范围</td>
+<td style="text-align:left">整个 GPU 设备</td>
+<td style="text-align:left"><strong>Global Memory（HBM / DRAM）</strong>，全设备可见，带宽最低、延迟最高（~200–400 周期）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Thread Block / CTA（线程块）</strong></td>
+<td style="text-align:left"><code>blockIdx.x / y / z</code></td>
+<td style="text-align:left">单个 <strong>SM（Streaming Multiprocessor）</strong></td>
+<td style="text-align:left"><strong>Shared Memory（<code>shared</code>）</strong>，同 Block 内所有线程共享，片上 SRAM，延迟低（~20–30 周期）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Warp（线程束，32 线程）</strong></td>
+<td style="text-align:left">硬件隐式调度单元（连续 32 个线性线程 ID）</td>
+<td style="text-align:left">SM 内的 Warp Scheduler 与 SIMT Core</td>
+<td style="text-align:left">同周期以锁步（Lockstep）执行同一条指令，合并访存的基本事务单位</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Thread（线程）</strong></td>
+<td style="text-align:left"><code>threadIdx.x / y / z</code></td>
+<td style="text-align:left">SM 内的单个计算流水线（Core）</td>
+<td style="text-align:left"><strong>Register File（<code>local</code>）</strong>，单线程私有，带宽最高、延迟最低（~1 周期）</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="hljs language-text">GPU Device (Global Memory / HBM)
+ ├── SM 0 ◄──── CTA (blockIdx.x = 0) ──► Shared Memory (块内共享 SRAM)
+ │               ├── Warp 0 (threadIdx.x =  0..31) ──► 32 并发 SIMT 通道 + 私有寄存器
+ │               ├── Warp 1 (threadIdx.x = 32..63) ──► 32 并发 SIMT 通道 + 私有寄存器
+ │               ├── Warp 2 (threadIdx.x = 64..95)
+ │               └── Warp 3 (threadIdx.x = 96..127)
+ ├── SM 1 ◄──── CTA (blockIdx.x = 1) ──► Shared Memory (独立片上空间)
+ └── ...
+</code></pre>
+<div class="callout"><p><strong>工程要点：SM 并行与片上资源约束</strong>
+一个线程块（CTA）一旦被调度到某个 SM 上，在执行结束前不会迁移到其他 SM；反过来，单个 SM 可以同时驻留多个 CTA，以通过 Warp 切换隐藏全局内存访问延迟。每个 CTA 消耗的 <strong>Shared Memory 字节数</strong> 与 <strong>单线程寄存器数量</strong> 直接决定单个 SM 的并发驻留率（Occupancy）。</p>
+</div>
+<h3 id="12-向量加法与-blockidxx-threadidxx-映射推导">1.2 向量加法与 <code>blockIdx.x</code> / <code>threadIdx.x</code> 映射推导</h3>
+<p>以向量加法 <code>MyModuleVecAdd</code>（长度 $N = 1024$）为例，原始计算仅有一层空间循环 <code>for i in T.grid(1024)</code>。为了在 GPU 上并发执行，必须通过 <code>split</code> + <code>bind</code> 构造两级索引双射：</p>
+<pre><code class="hljs language-python">sch = tvm.s_tir.Schedule(MyModuleVecAdd)
+block_C = sch.get_sblock(<span class="hljs-string">&quot;C&quot;</span>)
+i, = sch.get_loops(block=block_C)
+i0, i1 = sch.split(i, [<span class="hljs-literal">None</span>, <span class="hljs-number">128</span>])
+sch.bind(i0, <span class="hljs-string">&quot;blockIdx.x&quot;</span>)
+sch.bind(i1, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+</code></pre>
+<figure class="book-figure"><img src="../../assets/images/gpu_thread_blocks.png" alt="GPU 线程块（blockIdx.x 与 threadIdx.x 一维映射）" loading="lazy" /><figcaption>GPU 线程块（blockIdx.x 与 threadIdx.x 一维映射）</figcaption></figure>
+<p>设线程块大小为 $B = 128$，网格大小为 $G = \lceil N / B \rceil = 8$。<code>split</code> + <code>bind</code> 在迭代空间 $[0, N)$ 与硬件线程坐标 $(b_x, t_x) \in [0, G) \times [0, B)$ 之间建立了精确的<strong>线性双射</strong>：</p>
+<p>\[i(b_x, t_x) = b_x \cdot B + t_x = \text{blockIdx.x} \times 128 + \text{threadIdx.x}\]</p>
+<p>进一步映射到 SIMT 硬件的 Warp 与 Lane 编号：</p>
+<p>\[\text{warp\_id} = \left\lfloor \frac{t_x}{32} \right\rfloor \in \{0, 1, 2, 3\}, \qquad \text{lane\_id} = t_x \bmod 32 \in [0, 31]\]</p>
+<p>对于每个 Warp 内的 32 条线程，读取 <code>A[i]</code> 的字节地址序列为：</p>
+<p>\[\text{addr}(\text{lane\_id}) = \text{base}_A + 4 \cdot \big(128 \cdot b_x + 32 \cdot \text{warp\_id} + \text{lane\_id}\big)\]</p>
+<p>相邻通道的地址步长恒为 $\Delta \text{addr} = 4\text{ Bytes}$。32 个通道恰好覆盖一段连续且 128 字节对齐的 $32 \times 4 = 128\text{ Bytes}$ 区间，硬件访存控制器将其合并为<strong>单次 128B Cache Line 事务</strong>（效率 100%）。</p>
+<div class="callout"><p><strong>编译与跨平台执行提醒</strong>
+使用 <code>rt_mod = tvm.compile(sch.mod, target=&quot;cuda&quot;)</code> 后，TVM 将同一份调度好的 TensorIR 降级为两部分：<strong>Host 侧驱动启动代码</strong>（负责配置 <code>gridDim</code> / <code>blockDim</code> 与参数打包）与 <strong>Device 侧 CUDA Kernel</strong>。原书同时提醒：在缺少物理 GPU 的构建环境中，部分运行验证代码无法直接求值，但调度变换与 IR/源码生成依然可完整检查。</p>
+</div>
+<h2 id="二滑动窗口求和shared-memoryhalo-边界与协作搬运">二、滑动窗口求和：Shared Memory、Halo 边界与协作搬运</h2>
+<p>向量加法中每个输入元素只被读取一次（零数据复用），因此无需片上缓存。而对于一维滑动窗口求和 <code>MyModuleWindowSum</code>：</p>
+<p>\[B[i] = A[i] + A[i+1] + A[i+2], \qquad i \in [0, 1024), \quad A \in \mathbb{R}^{1027}\]</p>
+<p>这等价于卷积核权重为 $[1, 1, 1]$、窗口宽度 $W = 3$ 的一维卷积。每个内部元素 $A[k]$ 会被 $B[k-2], B[k-1], B[k]$ <strong>重复读取 3 次</strong>。</p>
+<figure class="book-figure"><img src="../../assets/images/window_sum.png" alt="滑动窗口求和（权重为 1, 1, 1 的一维滑窗计算与共享内存缓存段）" loading="lazy" /><figcaption>滑动窗口求和（权重为 1, 1, 1 的一维滑窗计算与共享内存缓存段）</figcaption></figure>
+<h3 id="21-halo-边界与全局访存量推导">2.1 Halo 边界与全局访存量推导</h3>
+<p>若直接采用与向量加法相同的 <code>split(i, [None, 128])</code> + <code>bind</code> 而不引入共享内存：</p>
+<ul>
+<li>每个线程发起 3 次独立的全局内存（或 L1/L2）读取；</li>
+<li>整个核函数共发起 $W \cdot N = 3 \times 1024 = 3072$ 次 <code>float32</code> 读取指令。</li>
+</ul>
+<p>现在考察单个线程块 $b_x$（负责输出索引 $i \in [b_x B,\; b_x B + B - 1]$，其中 $B = 128$）所依赖的输入闭区间：</p>
+<p>\[\mathcal{R}(b_x) = \bigcup_{t_x=0}^{B-1} \{b_x B + t_x,\; b_x B + t_x + 1,\; b_x B + t_x + 2\} = \big[\, b_x B,\; b_x B + B + W - 2 \,\big]\]</p>
+<p>该区间长度精确为：</p>
+<p>\[|\mathcal{R}(b_x)| = B + W - 1 = 128 + 3 - 1 = 130\]</p>
+<p>其中多出来的 $W - 1 = 2$ 个边界元素称为<strong>光环区（Halo Region）</strong>。当一个线程块先将这 130 个元素加载到 Shared Memory 中，再由块内 128 个线程从 Shared Memory 完成三点累加时：</p>
+<p>\[\text{总 GMEM 读取元素数} = G \cdot (B + W - 1) = \frac{N}{B}(B + W - 1) = N\left(1 + \frac{W - 1}{B}\right)\]</p>
+<p>带入 $N = 1024, B = 128, W = 3$：</p>
+<ul>
+<li>无 Shared Memory 复用：$3072$ 次 <code>float32</code> 读取；</li>
+<li>引入 Shared Memory 后：$8 \times 130 = 1040$ 次 <code>float32</code> 全局读取，流量直接下降为原来的 $\frac{1040}{3072} \approx 33.9\%$，复用增益为：</li>
+</ul>
+<p>\[\text{Reuse Factor} = \frac{W}{1 + (W - 1)/B} = \frac{3}{1 + 2/128} \approx 2.95\times\]</p>
+<p>当窗口更宽（例如 $W = 7$ 或 2D $3\times 3$ 卷积 $W = 9$）时，只要片上容量允许，增大块尺寸 $B$ 可以让边界 Halo 开销 $\frac{W-1}{B}$ 趋近于 $0$，从而逼近理论极限 $W\times$ 的全局访存压缩率。</p>
+<figure class="book-figure"><img src="../../assets/images/gpu_stream_processors.png" alt="GPU 流式多处理器内部的共享内存（Shared Memory）结构" loading="lazy" /><figcaption>GPU 流式多处理器内部的共享内存（Shared Memory）结构</figcaption></figure>
+<h3 id="22-协作搬运cooperative-fetching与编译器的自动隐式-pass">2.2 协作搬运（Cooperative Fetching）与编译器的自动隐式 Pass</h3>
+<p>在 TensorIR 中引入共享内存只需两步调度原语，但它们背后触发了 TVM 底层三个极其关键的自动化编译 Pass：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># 1. 插入共享内存缓存阶段，并锚定在块级计算位置</span>
+A_shared = sch.cache_read(block_C, read_buffer_index=<span class="hljs-number">0</span>, storage_scope=<span class="hljs-string">&quot;shared&quot;</span>)
+sch.compute_at(A_shared, i1)
+
+<span class="hljs-comment"># 2. 协作搬运：将 130 个元素的搬运循环切分并绑定到 128 个线程</span>
+ax = sch.get_loops(A_shared)[-<span class="hljs-number">1</span>]
+ax0, ax1 = sch.split(ax, [<span class="hljs-literal">None</span>, nthread])
+sch.bind(ax1, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+</code></pre>
+<p>请仔细核对调度后每个线程在 <code>A_shared</code> 阶段的精确执行行为：</p>
+<ol>
+<li><strong>循环切分与尾块保护（Tail Guard）</strong>：<code>ax</code> 范围为 $[0, 130)$，按 <code>[None, 128]</code> 拆分后，外层 <code>ax0</code> $\in \{0, 1\}$，内层 <code>ax1</code>（绑定到 <code>threadIdx.x</code>）$\in [0, 128)$。TVM 自动生成边界谓词：
+\[\text{if } (128 \cdot \text{ax0} + \text{threadIdx.x} < 130)\]
+<ul>
+<li><code>ax0 = 0</code>：全部 128 个线程协作加载前 128 个元素（<code>A_shared[0..127]</code>）；</li>
+<li><code>ax0 = 1</code>：仅 <code>threadIdx.x</code> $\in \{0, 1\}$ 加载最后 2 个 Halo 元素（<code>A_shared[128..129]</code>），其余 126 个线程被谓词屏蔽。</li>
+</ul>
+</li>
+<li><strong>存储压缩（Storage Compaction）</strong>：尽管原始张量 <code>A</code> 长度为 1027，但 TVM 静态分析出每个 CTA 仅访问长度为 130 的滑窗区域，自动将共享内存数组压缩分配为 <code>__shared__ float A_shared[130]</code>（仅占 520 字节），并将索引平移为 <code>A_shared[ax0 * 128 + threadIdx.x]</code>。</li>
+<li><strong>块内同步屏障自动插入（ThreadSync Pass）</strong>：写 <code>A_shared</code> 与随后跨线程读 <code>A_shared[threadIdx.x + 1]</code>、<code>A_shared[threadIdx.x + 2]</code> 之间存在<strong>跨线程写后读（RAW）依赖</strong>。TVM 编译降级时会自动在搬运循环与计算语句之间插入 <code>__syncthreads()</code>，避免数据竞争。</li>
+</ol>
+<h3 id="23-同一份-schedule-的跨平台代码生成cuda-与-metal">2.3 同一份 Schedule 的跨平台代码生成（CUDA 与 Metal）</h3>
+<p>因为 TensorIR 调度描述的是抽象的并行轴绑定（<code>blockIdx.x</code> / <code>threadIdx.x</code>）与存储作用域（<code>shared</code>），并未硬编码特定厂商语法，只需切换 <code>target</code> 即可面向异构 GPU 后端生成原生核函数：</p>
+<ul>
+<li><code>tvm.compile(sch.mod, target=&quot;cuda&quot;)</code> → 生成 CUDA C++ Kernel（<code>__shared__</code>、<code>__syncthreads()</code>、<code>blockIdx.x</code>、<code>threadIdx.x</code>），可通过 <code>rt_mod.imported_modules[0].get_source()</code> 检视；</li>
+<li><code>tvm.compile(sch.mod, target=&quot;metal&quot;)</code> → 自动映射为 Apple Metal Shading Language（<code>threadgroup float</code>、<code>threadgroup_barrier(mem_flags::mem_threadgroup)</code>、<code>threadgroup_position_in_grid</code>、<code>thread_position_in_threadgroup</code>）。</li>
+</ul>
+<details class="problem-details"><summary>深度自测 1：如果将 sch.compute_at(A_shared, i1) 改为 sch.compute_at(A_shared, i0)，或者忘记协作搬运会怎样？</summary><div class="details-body"><p><strong>解答剖析：</strong></p>
+<ol>
+<li><strong><code>compute_at(A_shared, i1)</code> 与 <code>compute_at(A_shared, i0)</code> 的语义区别</strong>：
+<ul>
+<li>在 <code>MyModuleWindowSum</code> 中，<code>i0</code> 绑定了 <code>blockIdx.x</code>，<code>i1</code> 绑定了 <code>threadIdx.x</code>。由于 <code>A_shared</code> 的存储作用域是 <code>shared</code>（CTA 级共享），TVM 在语义上要求整个 <code>blockIdx.x</code> 对应的共享区域都被填充完毕后再执行计算。把 <code>A_shared</code> 放在 <code>i1</code> 内侧时，TVM 的 <code>CompactBufferAllocation</code> 与 <code>ThreadSync</code> 会识别出 <code>A_shared</code> 处于 <code>shared</code> 作用域，依然需要按 CTA 维度分配 130 个元素；但如果不对 <code>A_shared</code> 的加载循环执行 <code>split + bind(&quot;threadIdx.x&quot;)</code>，则会导致 <strong>128 个线程中的每一条线程都把 130 个元素串行搬运一遍</strong>（冗余加载 $128\times$！），彻底破坏协作搬运的初衷。</li>
+</ul>
+</li>
+<li><strong>为什么必须执行协作搬运（Cooperative Fetching）</strong>：
+<ul>
+<li>只有将 <code>A_shared</code> 的搬运循环也绑定到 <code>threadIdx.x</code>，每个线程才只需负责 $\lceil 130 / 128 \rceil = 2$ 次读取，将单线程访存开销从 $130$ 降至 $\le 2$，同时在 <code>ax0 = 0</code> 时让 128 个线程形成连续的合并访存。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<h2 id="三矩阵乘法gemm优化第一阶寄存器级局部内存分块local-blocking">三、矩阵乘法（GEMM）优化第一阶：寄存器级局部内存分块（Local Blocking）</h2>
+<p>现在进入深度学习最核心的计算密集型算子——矩阵乘法 <code>MyModuleMatmul</code>（$M = N = K = 1024$，<code>float32</code>）：</p>
+<p>\[C[i, j] = \sum_{k=0}^{K-1} A[i, k] \cdot B[k, j]\]</p>
+<p>总浮点运算量为 $2MNK = 2 \times 1024^3 \approx 2.147 \times 10^9\text{ FLOPs}$。若采用最朴素的一线程算一元素方案（<code>1 thread -&gt; 1 C[i,j]</code>），每次 FMA（2 FLOPs）都需要读取 1 个 <code>A</code> 元素（4B）和 1 个 <code>B</code> 元素（4B），算术强度仅为：</p>
+<p>\[\text{AI}_{\text{naive}} = \frac{2\text{ FLOPs}}{8\text{ Bytes}} = 0.25\text{ FLOP/B}\]</p>
+<p>远低于现代 GPU 数十甚至上百 FLOP/B 的屋顶线拐点（Roofline Ridge Point），计算单元几乎完全处于等待访存的空转状态。</p>
+<h3 id="31-局部内存分块thread-level-register-tiling原理">3.1 局部内存分块（Thread-Level Register Tiling）原理</h3>
+<figure class="book-figure"><img src="../../assets/images/gpu_local_blocking.png" alt="GPU 局部内存分块（每线程计算 V×V 局部子矩阵的条带复用示意）" loading="lazy" /><figcaption>GPU 局部内存分块（每线程计算 V×V 局部子矩阵的条带复用示意）</figcaption></figure>
+<p>核心思想是让<strong>单个线程负责计算一个 $V_y \times V_x$ 大小的局部输出子矩阵</strong>（原书取 $V_y = V_x = 8$），将其累加器固定在线程私有的寄存器文件（<code>C.local</code>）中。在归约维 <code>k</code> 的每一步 <code>k1</code> 上，单线程只需读取长度为 $V_y$ 的 <code>A</code> 列条带与长度为 $V_x$ 的 <code>B</code> 行条带，即可做一次外积（Outer Product）更新全部 $V_y \times V_x$ 个累加器：</p>
+<ul>
+<li>读取量：$V_y + V_x = 8 + 8 = 16$ 个 <code>float32</code>（64 字节）；</li>
+<li>计算量：$V_y \times V_x = 64$ 次 FMA $= 128\text{ FLOPs}$；</li>
+<li>单元素复用次数：<code>A</code> 条带中每个元素复用 $V_x = 8$ 次，<code>B</code> 条带中每个元素复用 $V_y = 8$ 次；</li>
+<li>算术强度直接提升 $8\times$：</li>
+</ul>
+<p>\[\text{AI}_{\text{local}} = \frac{2 V_y V_x K}{4(V_y + V_x) K} = \frac{V_y V_x}{2(V_y + V_x)} = \frac{8 \times 8}{2(8 + 8)} = 2.0\text{ FLOP/B}\]</p>
+<h3 id="32-blocking-函数逐行解剖6-条关键调度原语">3.2 <code>blocking</code> 函数逐行解剖（6 条关键调度原语）</h3>
+<p>对照原书中的 <code>blocking(sch, 8, 8, 8, 8, 4)</code>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">调度语句</th>
+<th style="text-align:left">维度变化（$M=N=K=1024$）</th>
+<th style="text-align:left">硬件语义与作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>C_local = sch.cache_write(block_C, 0, &quot;local&quot;)</code></td>
+<td style="text-align:left">引入线程私有缓冲 <code>C.local</code></td>
+<td style="text-align:left">累加过程全程驻留寄存器，避免在 $K=1024$ 次迭代中反复读写全局内存 <code>C[i, j]</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>split(i, [None, 8, 8])</code>, <code>split(j, [None, 8, 8])</code></td>
+<td style="text-align:left">$i \to (16, 8, 8)$，$j \to (16, 8, 8)$</td>
+<td style="text-align:left">三级切分：外层 <code>i0, j0</code> 为 Grid ($16 \times 16$ CTAs)，中层 <code>i1, j1</code> 为 Block ($8 \times 8 = 64$ 线程)，内层 <code>i2, j2</code> 为单线程寄存器分块 ($8 \times 8$)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>k0, k1 = sch.split(k, [None, 4]); sch.unroll(k1)</code></td>
+<td style="text-align:left">$k \to (256, 4)$</td>
+<td style="text-align:left">将内层 <code>k1</code> 展开 4 步，减少循环分支指令并利于指令级并行（ILP）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sch.reorder(i0, j0, i1, j1, k0, k1, i2, j2)</code></td>
+<td style="text-align:left">空间块/线程轴外提，局部外积轴 <code>i2, j2</code> 置于最内层</td>
+<td style="text-align:left">保证 <code>k</code> 循环每前进一步，就完整更新一次 $8 \times 8$ 外积子块</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sch.reverse_compute_at(C_local, j1)</code></td>
+<td style="text-align:left">将 <code>C.local -&gt; C</code> 的写回移至 <code>j1</code> 内侧、<code>k0</code> 外侧</td>
+<td style="text-align:left">直到所有 $K=1024$ 次归约完全结束后，才将 64 个寄存器结果一次性写回全局内存 <code>C</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sch.decompose_reduction(block_C, k0)</code></td>
+<td style="text-align:left">拆分 <code>C_init</code> 与 <code>C_update</code> 两个 Block</td>
+<td style="text-align:left">消除每次迭代判断 <code>k == 0</code> 的分支开销，初始化在 <code>k0</code> 之前执行一次即可</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="四矩阵乘法优化第二阶shared-memory-分块与向量化合并访存">四、矩阵乘法优化第二阶：Shared Memory 分块与向量化合并访存</h2>
+<p>尽管 Local Blocking 将每线程的访存量降低了 $8\times$，但观察同一个 CTA 内的 $8 \times 8 = 64$ 个线程会发现巨大的<strong>块内跨线程冗余</strong>：</p>
+<ul>
+<li>同处一行（相同 <code>i1</code>、不同 <code>j1</code>）的 8 个线程，需要读取<strong>完全相同的 <code>A</code> 矩阵行条带</strong>；</li>
+<li>同处一列（不同 <code>i1</code>、相同 <code>j1</code>）的 8 个线程，需要读取<strong>完全相同的 <code>B</code> 矩阵列条带</strong>。</li>
+</ul>
+<p>也就是说，若不借助 Shared Memory，同一份数据仍被块内相邻线程重复从全局内存（或 L2）拉取了 <strong>8 遍</strong>！</p>
+<figure class="book-figure"><img src="../../assets/images/gpu_shared_blocking.png" alt="GPU 共享内存分块（同一线程块内相邻线程通过 Shared Memory 复用 A、B 子块）" loading="lazy" /><figcaption>GPU 共享内存分块（同一线程块内相邻线程通过 Shared Memory 复用 A、B 子块）</figcaption></figure>
+<h3 id="41-交互实验调节-block-tile-与寄存器分块实时观察两级复用率">4.1 交互实验：调节 Block Tile 与寄存器分块，实时观察两级复用率</h3>
+<p>下方交互计算器对应经典的两级矩阵乘分块模型（CTA 覆盖 $L \times L$ 输出块，单线程负责 $V \times V$ 局部寄存器块）。拖动滑块，直观感受 <strong>CTA 数量、单块 Shared Memory 占用、每线程寄存器压力</strong> 以及 <strong>GMEM 复用率（$L\times$）与 SMEM→寄存器复用率（$V\times$）</strong> 之间的硬件权衡：</p>
+<div data-widget="mlc-gpu-bind"></div>
+<h3 id="42-两级分块的流量与算术强度推导">4.2 两级分块的流量与算术强度推导</h3>
+<p>在原书 <code>blocking_with_shared(sch, 8, 8, 8, 8, 8)</code> 中，各分块参数为：</p>
+<ul>
+<li>线程级分块：$V_y = 8,\; V_x = 8$；</li>
+<li>线程块级线程数：$T_y = 8,\; T_x = 8 \implies \text{nthread} = 64$（融合成一维 <code>tx = fuse(i1, j1)</code> 绑定至 <code>threadIdx.x</code>）；</li>
+<li>CTA 输出块尺寸：$B_M = T_y V_y = 64,\; B_N = T_x V_x = 64$；</li>
+<li>沿归约轴的分块深度：$B_K = 8$。</li>
+</ul>
+<p>对于每个 CTA，在 <code>k0</code> 循环的每一次迭代（共 $K / B_K = 128$ 次）：</p>
+<ol>
+<li><strong>阶段一（GMEM $\to$ SMEM 协作搬运）</strong>：64 个线程合力将大小为 $B_M \times B_K = 64 \times 8 = 512$ 个 <code>float32</code>（$2\text{ KB}$）的 <code>A.shared</code> 块，以及大小为 $B_K \times B_N = 8 \times 64 = 512$ 个 <code>float32</code>（$2\text{ KB}$）的 <code>B.shared</code> 块搬入片上共享内存（合计仅占用 $4\text{ KB}$ Shared Memory），随后由编译器插入 <code>__syncthreads()</code>。</li>
+<li><strong>阶段二（SMEM $\to$ Register 外积计算）</strong>：每个线程在 <code>k1</code> $\in [0, 8)$ 内从高速 Shared Memory 读取 8 个 <code>A</code> 与 8 个 <code>B</code> 元素，更新自己私有的 $8 \times 8$ 寄存器块 <code>C.local</code>。</li>
+</ol>
+<p>此时，从<strong>全局内存（HBM）视角</strong>观测整个 CTA 的算术强度：</p>
+<p>\[\text{AI}_{\text{GMEM}} = \frac{2 B_M B_N K}{4(B_M + B_N) K} = \frac{B_M B_N}{2(B_M + B_N)} = \frac{64 \times 64}{2 \times (64 + 64)} = 16.0\text{ FLOP/B}\]</p>
+<p>将三阶演化放在同一张定量对比表中，优化的物理机制一目了然：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">优化阶段</th>
+<th style="text-align:left">全局内存读取总流量（$1024^3$ GEMM）</th>
+<th style="text-align:center">GMEM 复用倍数</th>
+<th style="text-align:center">GMEM 算术强度</th>
+<th style="text-align:center">SMEM 复用倍数</th>
+<th style="text-align:center">每线程核心寄存器估算（<code>C</code> + <code>A/B</code> 缓存）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>朴素并行（Naive）</strong></td>
+<td style="text-align:left">$2 \times 1024^3 \times 4\text{B} = 8.59\text{ GB}$</td>
+<td style="text-align:center">$1\times$</td>
+<td style="text-align:center">$0.25\text{ FLOP/B}$</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">$1 + 2 = 3$</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Local Blocking</strong>（$8\times 8$）</td>
+<td style="text-align:left">$1.07\text{ GB}$</td>
+<td style="text-align:center">$8\times$</td>
+<td style="text-align:center">$2.0\text{ FLOP/B}$</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">$64 + 16 = 80$</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Shared + Local Blocking</strong>（$64\times 64 \times 8$）</td>
+<td style="text-align:left">$0.134\text{ GB}$（$134\text{ MB}$）</td>
+<td style="text-align:center"><strong>$64\times$</strong></td>
+<td style="text-align:center"><strong>$16.0\text{ FLOP/B}$</strong></td>
+<td style="text-align:center"><strong>$8\times$</strong></td>
+<td style="text-align:center">$64 + 16 = 80$</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="43-全局内存合并访存coalescing与-float4-向量化搬运的字节级证明">4.3 全局内存合并访存（Coalescing）与 <code>float4</code> 向量化搬运的字节级证明</h3>
+<p>仔细看原书中极为精妙的 <code>cache_read_and_coop_fetch</code> 辅助函数：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">cache_read_and_coop_fetch</span>(<span class="hljs-params">sch, block, nthread, read_idx, read_loc</span>):
+    read_cache = sch.cache_read(block=block, read_buffer_index=read_idx, storage_scope=<span class="hljs-string">&quot;shared&quot;</span>)
+    sch.compute_at(block=read_cache, loop=read_loc)
+    <span class="hljs-comment"># vectorized cooperative fetch</span>
+    inner0, inner1 = sch.get_loops(block=read_cache)[-<span class="hljs-number">2</span>:]
+    inner = sch.fuse(inner0, inner1)
+    _, tx, vec = sch.split(loop=inner, factors=[<span class="hljs-literal">None</span>, nthread, <span class="hljs-number">4</span>])
+    sch.vectorize(vec)
+    sch.bind(tx, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
+</code></pre>
+<p>为什么必须先将 <code>A.shared</code> / <code>B.shared</code> 的二维搬运循环 <code>fuse</code> 成一维，再按 <code>[None, nthread, 4]</code> 切分，并对最内层 <code>4</code> 实施 <code>vectorize</code>？我们来做严格的<strong>硬件访存事务推导</strong>：</p>
+<p>GPU 全局内存控制器按 <strong>32 字节扇区（Sector）</strong> 与 <strong>128 字节缓存行（Cache Line）</strong> 服务单个 Warp（32 条线程）的访存请求。设一个 Warp 内第 $\ell \in [0, 31]$ 号通道（Lane）访问的字节地址为 $a(\ell)$，每次指令加载宽度为 $w \in \{4, 8, 16\}$ 字节：</p>
+<ul>
+<li><strong>理想合并条件</strong>：相邻通道访问的地址严格连续，即 $a(\ell + 1) - a(\ell) = w$，此时 32 条线程的请求落入最少数量的连续 32B 扇区，有效字节利用率达 $100\%$。</li>
+<li><strong>非合并惩罚</strong>：若相邻通道按大跨度（Stride $\ge 32\text{B}$）跳行访问，单个 Warp 的 32 条线程可能击中多达 32 个独立扇区，实际 DRAM 事务带宽被浪费高达 $8\times$（对 <code>float32</code> 而言每 32B 扇区只用掉 4B）！</li>
+</ul>
+<p>现在将 <code>nthread = 64</code>、块元素总数 $512$ 代入 <code>split(inner, [None, 64, 4])</code>：</p>
+<ul>
+<li>外层循环次数 $= 512 / (64 \times 4) = 2$（<code>ax0</code> $\in \{0, 1\}$）；</li>
+<li>每个线程单次迭代通过 <code>vectorize(4)</code> 生成单条 <strong>128-bit 向量加载指令</strong> <code>LDG.E.128</code>（对应 CUDA <code>float4</code>，一次搬运 16 字节），指令发射数减少 $4\times$；</li>
+<li>检验 <strong><code>B.shared</code>（$8 \times 64$，行主序）</strong> 的 Warp 0（<code>tx = 0..31</code>）在 <code>ax0 = 0</code> 时的字节地址：
+<ul>
+<li>行宽为 $64$ 个 <code>float32</code>（$= 256\text{B}$），每行恰好由 $16$ 个连续线程（每人 <code>float4</code> $= 16\text{B}$）完整铺满；</li>
+<li><code>tx = 0..15</code> 读取第 0 行连续 $256\text{B}$ $\to$ 精确覆盖 <strong>8 个连续 32B 扇区（2 条 128B 缓存行），利用率 100%</strong>；</li>
+<li><code>tx = 16..31</code> 读取第 1 行连续 $256\text{B}$ $\to$ 精确覆盖 <strong>8 个连续 32B 扇区（2 条 128B 缓存行），利用率 100%</strong>；</li>
+</ul>
+</li>
+<li>再检验 <strong><code>A.shared</code>（$64 \times 8$，行主序）</strong> 的 Warp 0（<code>tx = 0..31</code>）在 <code>ax0 = 0</code> 时的字节地址：
+<ul>
+<li>行宽为 $8$ 个 <code>float32</code>（$= 32\text{B}$），恰好等于 <strong>1 个 32B 扇区</strong>！</li>
+<li><code>tx = 0, 1</code> 共同读取第 0 行完整的 $32\text{B}$（1 个扇区，利用率 100%）；<code>tx = 2, 3</code> 读取第 1 行完整的 $32\text{B}$（1 个扇区，利用率 100%）；以此类推，Warp 0 跨 16 行共精准命中 <strong>16 个 32B 扇区</strong>，没有任何一个扇区存在冗余字节浪费！</li>
+</ul>
+</li>
+</ul>
+<pre><code class="hljs language-text">B.shared (8×64, 每行 256B = 8 Sectors) — Warp 0 (tx = 0..31), ax0 = 0:
+Row 0: [tx0:16B][tx1:16B]...[tx15:16B]  ──► 256B 连续合并 (8 Sectors, 100% 有效)
+Row 1: [tx16:16B][tx17:16B]...[tx31:16B] ──► 256B 连续合并 (8 Sectors, 100% 有效)
+
+A.shared (64×8, 每行 32B = 1 Sector) — Warp 0 (tx = 0..31), ax0 = 0:
+Row 0: [tx0:16B][tx1:16B] ──► 32B = 1 Sector (100% 有效)
+Row 1: [tx2:16B][tx3:16B] ──► 32B = 1 Sector (100% 有效)
+... (共 16 行 × 1 Sector = 16 Sectors, 0 字节浪费)
+</code></pre>
+<div class="callout"><p><strong>为什么 <code>blocking_with_shared</code> 要将 <code>i1, j1</code> 融合成一维 <code>tx = fuse(i1, j1)</code>？</strong>
+在 <code>blocking</code> 中我们使用了二维线程块 <code>(threadIdx.y=8, threadIdx.x=8)</code>；但在 <code>blocking_with_shared</code> 中，为了复用同一个一维线程索引 <code>threadIdx.x</code>（范围 $0..63$）来驱动 <code>A.shared</code> 和 <code>B.shared</code> 的一维 <code>fuse</code> 协作搬运，将主计算块的 <code>(i1, j1)</code> 也融合并绑定到一维 <code>threadIdx.x</code> 是最简洁且避免二维到一维重映射错位的设计。注意：<strong>协作搬运时的线程组织方式（一维线性连续）与计算时的线程逻辑布局（$8 \times 8$ 二维网格）可以完全解耦！</strong></p>
+</div>
+<details class="problem-details"><summary>深度自测 2：若将 B_K 从 8 缩减为 4（即 A.shared 变为 64×4），同样使用 vec = 4 向量化协作搬运，扇区利用率会发生什么变化？</summary><div class="details-body"><p><strong>解答剖析：</strong></p>
+<ul>
+<li>当 $B_K = 4$ 时，<code>A.shared</code> 每行仅有 $4$ 个 <code>float32</code>（$= 16\text{B}$），小于单个硬件 32B 扇区！</li>
+<li>此时单条线程（如 <code>tx = 0</code>）加载第 0 行的 <code>float4</code>（16B），而下一条线程 <code>tx = 1</code> 直接跳到下一行（偏移 $1024 \times 4 = 4096\text{B}$）加载第 1 行的 16B。</li>
+<li>由于每行只读取了前 16 字节，硬件 DRAM 控制器仍不得不以最小粒度（32 字节扇区）搬运数据，导致 <strong>50% 的全局内存总线带宽被白白浪费</strong>！</li>
+<li>这正是原书在 <code>blocking</code>（无 Shared Memory）中取 <code>tile_k = 4</code>，而在 <code>blocking_with_shared</code> 中刻意将 <code>tile_k</code> 提升至 <strong><code>8</code></strong>（恰好凑满 $8 \times 4\text{B} = 32\text{B}$ 单扇区宽度）的深层硬件原因。</li>
+</ul>
+</div></details>
+<h2 id="五从手工调度到-metaschedule-自动程序优化">五、从手工调度到 MetaSchedule 自动程序优化</h2>
+<p>至此，我们已经通过手工构造完成了从朴素并行 $\to$ Local Blocking $\to$ Shared Memory + 向量化协作搬运的完整演进。然而在实际 GPU 算子工程中，最优的分块组合 $(T_y, T_x, V_y, V_x, B_K)$、循环展开深度、向量化宽度、共享内存 Bank Conflict 消除（Padding/Swizzle）以及不同代际 GPU（如 Pascal Tesla P100、Volta V100、Ampere A100、Hopper/Blackwell）的寄存器与 SMEM 容量配比千差万别，纯手工调参难以跨架构泛化。</p>
+<p>原书最后展示了如何直接调用 <strong>MetaSchedule（<code>tvm.s_tir.meta_schedule</code>）</strong> 对同一个 <code>MyModuleMatmul</code> 自动搜索 GPU 调度空间：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> tvm.s_tir <span class="hljs-keyword">import</span> meta_schedule <span class="hljs-keyword">as</span> ms
+
+database = ms.tune_tir(
+    mod=MyModuleMatmul,
+    target=<span class="hljs-string">&quot;nvidia/tesla-p100&quot;</span>,
+    max_trials_global=<span class="hljs-number">64</span>,
+    num_trials_per_iter=<span class="hljs-number">64</span>,
+    work_dir=<span class="hljs-string">&quot;./tune_tmp&quot;</span>,
+)
+sch = ms.tir_integration.compile_tir(database, MyModuleMatmul, <span class="hljs-string">&quot;nvidia/tesla-p100&quot;</span>)
+sch.mod.show()
+</code></pre>
+<h3 id="手工调度与-metaschedule-自动搜索的对应关系">手工调度与 MetaSchedule 自动搜索的对应关系</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">维度</th>
+<th style="text-align:left">手工 GPU TensorIR 调度</th>
+<th style="text-align:left">MetaSchedule 自动调优（<code>ms.tune_tir</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>设计规则来源</strong></td>
+<td style="text-align:left">工程师手动组合 <code>cache_write</code> / <code>cache_read</code> / <code>split</code> / <code>bind</code> / <code>vectorize</code></td>
+<td style="text-align:left">内置 MultiLevelTiling 等 GPU Schedule Rule 自动生成包含多级分块、协作搬运、共享内存缓存与展开的<strong>搜索空间</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>超参确定方式</strong></td>
+<td style="text-align:left">人工经验指定（如 <code>8, 8, 8, 8, 8</code>）</td>
+<td style="text-align:left">演化搜索 + XGBoost 代价模型引导采样，在目标 GPU（如 <code>nvidia/tesla-p100</code>）上实测反馈迭代</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>目标硬件适配</strong></td>
+<td style="text-align:left">更换 GPU 架构常需重调参数甚至重写结构</td>
+<td style="text-align:left">只需修改 <code>target</code> 描述字符串（含 SM 数量、寄存器上限、Shared Memory 上限），自动适配最优配置</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>核心价值</strong></td>
+<td style="text-align:left">建立对 SIMT、局部性与访存合并的底层直觉，定义有效搜索原语</td>
+<td style="text-align:left">在工程师构建的良构变换空间上自动逼近甚至超越手工调优吞吐（GFLOPS）</td>
+</tr>
+</tbody>
+</table></div>
+<details class="problem-details"><summary>深度自测 3：在 blocking_with_shared(8, 8, 8, 8, 8) 中，为什么不能无限制地增大 V_y 和 V_x（例如设成 16×16）来追求更高的算术强度？</summary><div class="details-body"><p><strong>解答剖析：</strong></p>
+<p>尝试在上面的交互计算器中把寄存器分块 $V$ 往大调即可看到瓶颈所在：</p>
+<ol>
+<li><strong>单线程寄存器硬上限（Hardware Register Limit）</strong>：CUDA 架构规定单线程最多只能使用 <strong>255 个 32 位寄存器</strong>。若设 $V_y = V_x = 16$，仅 <code>C.local</code> 累加器就需要 $16 \times 16 = 256$ 个寄存器，加上 <code>A</code>/<code>B</code> 条带缓存（32 个）与地址/循环控制寄存器，总需求超过 300 个寄存器，必然触发 <strong>Register Spilling（寄存器溢出到本地内存/DRAM）</strong>，导致性能断崖式暴跌。</li>
+<li><strong>SM 并发驻留率（Occupancy）下降</strong>：即使未触发溢出（例如单线程用满 128 个寄存器），单个 SM 的 65,536 个寄存器总池也最多只能同时容纳 $65536 / 128 = 512$ 条线程（仅 16 个 Warp），隐藏全局内存与指令流水线延迟的能力显著下降。</li>
+<li><strong>最优平衡点</strong>：因此实际工程与 MetaSchedule 搜索通常将单线程输出分块 $V_y \times V_x$ 控制在 $4\times 4$ 到 $8\times 8$（即 16–64 个累加器）之间，同时增大 CTA 级分块 $B_M \times B_N$（如 $64\times 64$ 或 $128\times 128$）以压榨 Shared Memory 复用率。</li>
+</ol>
+</div></details>
+<h2 id="六本章核心知识图谱总结">六、本章核心知识图谱总结</h2>
+<ol>
+<li><strong>两级并行映射</strong>：GPU 采用 Grid（<code>blockIdx</code>）$\to$ CTA/SM $\to$ Thread（<code>threadIdx</code>）的两级显式并行结构；在 TensorIR 中通过 <code>split</code> + <code>bind</code>（以及必要时的 <code>fuse</code>）将张量循环映射到 SIMT 线程网格。</li>
+<li><strong>数据复用决定性能上限</strong>：
+<ul>
+<li>滑动窗口类算子利用 <code>cache_read(..., &quot;shared&quot;)</code> + <strong>协作搬运（Cooperative Fetching）</strong> 消除相邻线程对重叠区与 Halo 区的冗余全局读取，并依托 TVM 自动完成共享内存压缩与 <code>__syncthreads()</code> 同步插入；</li>
+<li>矩阵乘法通过 <strong>寄存器级局部内存分块（Local Blocking）</strong> 与 <strong>Shared Memory 块级分块（Shared Blocking）</strong> 形成二级数据复用，将 $1024^3$ GEMM 的全局访存算术强度从 $0.25\text{ FLOP/B}$ 提升至 $16.0\text{ FLOP/B}$（$64\times$ 流量压缩）。</li>
+</ul>
+</li>
+<li><strong>合并访存与向量化</strong>：借助 <code>fuse</code> + <code>split(..., [None, nthread, 4])</code> + <code>vectorize</code> 组织协作搬运，可生成 128-bit <code>float4</code> 向量加载并最大化 32B 硬件扇区利用率。</li>
+<li><strong>跨平台与自动调优闭环</strong>：同一套 TensorIR 调度抽象既可直接编译至 CUDA、Metal 等多类 GPU 平台，也能交由 MetaSchedule 自动搜索面向特定微架构的高性能实现。下一章将进一步探讨更深层的硬件特化技术（如 Tensor Core 张量化与专用硬件原语映射）。</li>
+</ol>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../integration/"><span class="pager-dir">← 上一章 (Ch 5)</span><span class="pager-title">与主流 ML 框架集成</span></a>
+        <a class="pager-card next" href="../gpu-part2/"><span class="pager-dir">下一章 (Ch 6.2) →</span><span class="pager-title">GPU 硬件加速（下）</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一gpu-硬件架构与-simt-线程映射代数">一、GPU 硬件架构与 SIMT 线程映射代数</a></li><li class="toc-h3"><a href="#11-逻辑执行层级物理硬件与-tvm-scope-的严格映射">1.1 逻辑执行层级、物理硬件与 TVM Scope 的严格映射</a></li><li class="toc-h3"><a href="#12-向量加法与-blockidxx-threadidxx-映射推导">1.2 向量加法与 blockIdx.x / threadIdx.x 映射推导</a></li><li class="toc-h2"><a href="#二滑动窗口求和shared-memoryhalo-边界与协作搬运">二、滑动窗口求和：Shared Memory、Halo 边界与协作搬运</a></li><li class="toc-h3"><a href="#21-halo-边界与全局访存量推导">2.1 Halo 边界与全局访存量推导</a></li><li class="toc-h3"><a href="#22-协作搬运cooperative-fetching与编译器的自动隐式-pass">2.2 协作搬运（Cooperative Fetching）与编译器的自动隐式 Pass</a></li><li class="toc-h3"><a href="#23-同一份-schedule-的跨平台代码生成cuda-与-metal">2.3 同一份 Schedule 的跨平台代码生成（CUDA 与 Metal）</a></li><li class="toc-h2"><a href="#三矩阵乘法gemm优化第一阶寄存器级局部内存分块local-blocking">三、矩阵乘法（GEMM）优化第一阶：寄存器级局部内存分块（Local Blocking）</a></li><li class="toc-h3"><a href="#31-局部内存分块thread-level-register-tiling原理">3.1 局部内存分块（Thread-Level Register Tiling）原理</a></li><li class="toc-h3"><a href="#32-blocking-函数逐行解剖6-条关键调度原语">3.2 blocking 函数逐行解剖（6 条关键调度原语）</a></li><li class="toc-h2"><a href="#四矩阵乘法优化第二阶shared-memory-分块与向量化合并访存">四、矩阵乘法优化第二阶：Shared Memory 分块与向量化合并访存</a></li><li class="toc-h3"><a href="#41-交互实验调节-block-tile-与寄存器分块实时观察两级复用率">4.1 交互实验：调节 Block Tile 与寄存器分块，实时观察两级复用率</a></li><li class="toc-h3"><a href="#42-两级分块的流量与算术强度推导">4.2 两级分块的流量与算术强度推导</a></li><li class="toc-h3"><a href="#43-全局内存合并访存coalescing与-float4-向量化搬运的字节级证明">4.3 全局内存合并访存（Coalescing）与 float4 向量化搬运的字节级证明</a></li><li class="toc-h2"><a href="#五从手工调度到-metaschedule-自动程序优化">五、从手工调度到 MetaSchedule 自动程序优化</a></li><li class="toc-h3"><a href="#手工调度与-metaschedule-自动搜索的对应关系">手工调度与 MetaSchedule 自动搜索的对应关系</a></li><li class="toc-h2"><a href="#六本章核心知识图谱总结">六、本章核心知识图谱总结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

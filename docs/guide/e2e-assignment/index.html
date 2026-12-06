@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 3 章（下）：端到端模型编译实战作业精解 · 交互精学版 · MLC Book</title>
+  <meta name="description" content="从 FashionMNIST MLP 到自定义 IRModule 算子替换与性能评测" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">MLC 机器学习编译<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../e2e-assignment/" class="">完整译文版</a>
+      </nav>
+      <a class="icon-btn" href="https://book.mlc.ai/" target="_blank" rel="noopener">原版课程 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/mlc-book-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Part 0</span><span>总览与 MLC 编译地图</span></a>
+<div class="sidebar-group-title">核心抽象与 TensorIR</div>
+<a class="nav-link" href="../introduction/"><span class="nav-part">Ch 1</span><span>机器学习编译导论</span></a>
+<a class="nav-link" href="../tensor-program/"><span class="nav-part">Ch 2.1</span><span>张量程序抽象（TensorIR）</span></a>
+<a class="nav-link" href="../tensor-case-study/"><span class="nav-part">Ch 2.2</span><span>TensorIR 变换与实战案例</span></a>
+<a class="nav-link" href="../tensorir-exercises/"><span class="nav-part">Ch 2.3</span><span>TensorIR 专项编程习题</span></a>
+<div class="sidebar-group-title">端到端执行与自动调优</div>
+<a class="nav-link" href="../end-to-end/"><span class="nav-part">Ch 3.1</span><span>端到端模型执行（Relax）</span></a>
+<a class="nav-link active" href="../e2e-assignment/"><span class="nav-part">Ch 3.2</span><span>端到端编译实战作业</span></a>
+<a class="nav-link" href="../auto-program-optimization/"><span class="nav-part">Ch 4</span><span>自动程序优化与搜索</span></a>
+<div class="sidebar-group-title">框架集成、GPU 与图优化</div>
+<a class="nav-link" href="../integration/"><span class="nav-part">Ch 5</span><span>与主流 ML 框架集成</span></a>
+<a class="nav-link" href="../gpu-part1/"><span class="nav-part">Ch 6.1</span><span>GPU 硬件加速（上）</span></a>
+<a class="nav-link" href="../gpu-part2/"><span class="nav-part">Ch 6.2</span><span>GPU 硬件加速（下）</span></a>
+<a class="nav-link" href="../graph-optimization/"><span class="nav-part">Ch 7</span><span>计算图优化与算子融合</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Ch 3.2 · 交互精学版</div>
+        <h1 class="chapter-title">第 3 章（下）：端到端模型编译实战作业精解</h1>
+        <p class="chapter-subtitle">从 FashionMNIST MLP 到自定义 IRModule 算子替换与性能评测</p>
+        <div class="chapter-meta">
+          <span>原著：<a href="https://github.com/mlc-ai/mlc-en" target="_blank" rel="noopener">Tianqi Chen · MLC.AI ↗</a></span>
+          <span>·</span>
+          <a href="../../e2e-assignment/">切换至完整译文版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本精学指南围绕 <strong>MLC 作业 1：端到端模型执行（End-to-End Model Execution）</strong> 展开，串联了前四讲的核心编译抽象：从 PyTorch 模型数值基准出发，依次深入 <strong>计算图层级 <code>relax.BlockBuilder</code> 与 <code>emit_te</code> / TOPI 算子导入</strong>、<strong>基于 DLPack 与目标传递风格（DPS）的厂商库外部调用</strong>，以及 <strong>多函数 <code>IRModule</code> 中针对 <code>conv2d</code> 的 TensorIR 调度变换与索引代数逆向推导</strong>。每个编程任务均配有折叠式的完整参考解答与逐步 <code>IRModule</code> 排错清单。</p>
+<h2 id="端到端作业全景架构">端到端作业全景架构</h2>
+<p>作业 1 的四个小节构成一条完整的机器学习编译（MLC）闭环流水线：</p>
+<pre><code class="hljs language-text">[Section 1: PyTorch 基准]
+  nn.Sequential (Conv2d -&gt; ReLU -&gt; MaxPool2d -&gt; Flatten -&gt; Linear -&gt; ReLU -&gt; Linear -&gt; Softmax)
+  FashionMNIST Test Set (batch_size=4, 1x28x28), 预训练权重准确率 ~83.3%-84%
+           │
+           ▼  (Section 2: 模型导入)
+[Section 2: Relax + TensorIR IRModule]
+  relax.BlockBuilder + bb.emit_te(topi.*)
+  自动把 TE 描述降级为 @T.prim_func，并在 @R.function main 的 DataflowBlock 中插入 R.call_tir
+           │
+           ▼  (Section 3: 混合厂商库)
+[Section 3: Relax + External PackedFunc (DLPack)]
+  @tvm.register_global_func(&quot;env.conv2d&quot;) + bb.emit(relax.call_tir(&quot;env.conv2d&quot;, ...))
+  通过零拷贝 DLPack 视图与目标传递风格（DPS）无缝混合 PyTorch/NumPy 算子与 TensorIR
+           │
+           ▼  (Section 4: 端到端程序变换)
+[Section 4: Multi-Function Schedule on conv2d]
+  tvm.s_tir.Schedule(mod) -&gt; compute_inline(pad_temp) -&gt; split/reorder -&gt; decompose_reduction -&gt; fuse + parallel/unroll/vectorize
+  最终经 tvm.compile(sch.mod, &quot;llvm&quot;) + relax.VirtualMachine 执行，并通过 rtol=1e-4 全量等价性校验
+</code></pre>
+<hr>
+<h2 id="第一节精解模型拓扑张量形状与数值基准">第一节精解：模型拓扑、张量形状与数值基准</h2>
+<h3 id="11-逐层张量形状与计算量推导">1.1 逐层张量形状与计算量推导</h3>
+<p>在编写任何 <code>emit_te</code> 或 <code>call_tir</code> 代码之前，必须把每一层的输入形状、权重/偏置形状与输出形状精确算清。输入张量采用 <code>NCHW</code> 布局，批次大小 $N = 4$，形状为 $(4, 1, 28, 28)$，数据类型为 <code>float32</code>。</p>
+<p>对于二维卷积与池化层，输出空间尺寸遵循标准公式：</p>
+<p>\[
+H_{\text{out}} = \left\lfloor \frac{H_{\text{in}} + 2p - d(K - 1) - 1}{s} + 1 \right\rfloor
+\]</p>
+<ul>
+<li><strong>Conv2d</strong>（默认 <code>stride=1, padding=0, dilation=1, kernel_size=(3, 3)</code>）：
+\[H_{\text{out}} = W_{\text{out}} = \frac{28 + 0 - 1 \times (3 - 1) - 1}{1} + 1 = 26\]</li>
+<li><strong>MaxPool2d</strong>（<code>kernel_size=(2, 2)</code>，PyTorch 默认 <code>stride = kernel_size = (2, 2)</code>, <code>padding=0</code>）：
+\[H_{\text{out}} = W_{\text{out}} = \left\lfloor \frac{26 - 2}{2} + 1 \right\rfloor = 13\]</li>
+<li><strong>Flatten</strong>（<code>start_dim=1</code> 展平 $C \times H \times W$）：
+\[32 \times 13 \times 13 = 32 \times 169 = 5408\]
+恰好与 <code>nn.Linear(in_features=5408, out_features=100)</code> 的输入维度完全匹配。</li>
+</ul>
+<p>完整 8 层结构与参数/形状对照如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">层序号</th>
+<th style="text-align:left">PyTorch 算子</th>
+<th style="text-align:left">输入形状</th>
+<th style="text-align:left">权重 / 偏置原始形状</th>
+<th style="text-align:left">作业脚手架中偏置形状</th>
+<th style="text-align:left">输出形状</th>
+<th style="text-align:left">核心 MACs（单 batch $N=4$）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">0</td>
+<td style="text-align:left"><code>Conv2d(1, 32, 3x3)</code></td>
+<td style="text-align:left"><code>(4, 1, 28, 28)</code></td>
+<td style="text-align:left"><code>W: (32, 1, 3, 3)</code>, <code>b: (32,)</code></td>
+<td style="text-align:left"><code>(1, 32, 1, 1)</code></td>
+<td style="text-align:left"><code>(4, 32, 26, 26)</code></td>
+<td style="text-align:left">$4 \times 32 \times 26^2 \times 1 \times 9 = 778{,}752$</td>
+</tr>
+<tr>
+<td style="text-align:left">1</td>
+<td style="text-align:left"><code>ReLU</code></td>
+<td style="text-align:left"><code>(4, 32, 26, 26)</code></td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">—</td>
+<td style="text-align:left"><code>(4, 32, 26, 26)</code></td>
+<td style="text-align:left">逐元素比较</td>
+</tr>
+<tr>
+<td style="text-align:left">2</td>
+<td style="text-align:left"><code>MaxPool2d(2x2)</code></td>
+<td style="text-align:left"><code>(4, 32, 26, 26)</code></td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">—</td>
+<td style="text-align:left"><code>(4, 32, 13, 13)</code></td>
+<td style="text-align:left">$2 \times 2$ 窗口取最大</td>
+</tr>
+<tr>
+<td style="text-align:left">3</td>
+<td style="text-align:left"><code>Flatten</code></td>
+<td style="text-align:left"><code>(4, 32, 13, 13)</code></td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">—</td>
+<td style="text-align:left"><code>(4, 5408)</code></td>
+<td style="text-align:left">纯视图/重排</td>
+</tr>
+<tr>
+<td style="text-align:left">4</td>
+<td style="text-align:left"><code>Linear(5408, 100)</code></td>
+<td style="text-align:left"><code>(4, 5408)</code></td>
+<td style="text-align:left"><code>W: (100, 5408)</code>, <code>b: (100,)</code></td>
+<td style="text-align:left"><code>(1, 100)</code></td>
+<td style="text-align:left"><code>(4, 100)</code></td>
+<td style="text-align:left">$4 \times 5408 \times 100 = 2{,}163{,}200$</td>
+</tr>
+<tr>
+<td style="text-align:left">5</td>
+<td style="text-align:left"><code>ReLU</code></td>
+<td style="text-align:left"><code>(4, 100)</code></td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">—</td>
+<td style="text-align:left"><code>(4, 100)</code></td>
+<td style="text-align:left">逐元素比较</td>
+</tr>
+<tr>
+<td style="text-align:left">6</td>
+<td style="text-align:left"><code>Linear(100, 10)</code></td>
+<td style="text-align:left"><code>(4, 100)</code></td>
+<td style="text-align:left"><code>W: (10, 100)</code>, <code>b: (10,)</code></td>
+<td style="text-align:left"><code>(1, 10)</code></td>
+<td style="text-align:left"><code>(4, 10)</code></td>
+<td style="text-align:left">$4 \times 100 \times 10 = 4{,}000$</td>
+</tr>
+<tr>
+<td style="text-align:left">7</td>
+<td style="text-align:left"><code>Softmax(dim=1)</code></td>
+<td style="text-align:left"><code>(4, 10)</code></td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">—</td>
+<td style="text-align:left"><code>(4, 10)</code></td>
+<td style="text-align:left">沿 <code>axis=1</code> 归一化</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>工程细节提示：</strong></p>
+<ol>
+<li><code>pytorch_model()</code> 中使用 <code>name_map</code> 将 <code>nn.Sequential</code> 自动生成的层索引键（如 <code>&quot;0.weight&quot;</code>, <code>&quot;4.weight&quot;</code>, <code>&quot;6.weight&quot;</code>）映射到 <code>fasionmnist_mlp_assignment_params.pkl</code> 中的语义名称。注意层 <code>1</code>（ReLU）、<code>2</code>（MaxPool2d）、<code>3</code>（Flatten）、<code>5</code>（ReLU）、<code>7</code>（Softmax）均无训练参数，因此索引跳号为 <code>0 -&gt; 4 -&gt; 6</code>。<br></li>
+<li>验证函数 <code>check_equivalence</code> 会遍历整个 FashionMNIST 测试集（10,000 张图，共 2,500 个 batch），逐 batch 断言 <code>tvm.testing.assert_allclose(output_from_pytorch, output_from_relax, rtol=1e-4)</code>。因为最终输出经过 <code>Softmax</code>，任何中间层的微小算子语义差异（例如偏置广播维度错误、池化步长错误、权重未转置）都会立即触发校验失败。</li>
+</ol>
+</div>
+<hr>
+<h2 id="第二节精解relaxblockbuilder-与-emitte-导入机制">第二节精解：<code>relax.BlockBuilder</code> 与 <code>emit_te</code> 导入机制</h2>
+<h3 id="21-blockbuilder-构造-irmodule-的内部机制">2.1 <code>BlockBuilder</code> 构造 <code>IRModule</code> 的内部机制</h3>
+<p>手工为 8 层网络逐一编写 <code>@T.prim_func</code> 不仅工作量巨大，而且极易出现缓冲区边界或归约轴错误。<code>relax.BlockBuilder</code> 将 <strong>张量表达式（TE）的声明式简洁性</strong> 与 <strong>Relax + TensorIR 的可变换 IR 表达力</strong> 结合起来：</p>
+<ol>
+<li><strong><code>with bb.function(&quot;main&quot;, [x]):</code></strong>：在内部 <code>IRModule</code> 中开启一个 Relax 函数作用域，注册形参 <code>x: R.Tensor((4, 1, 28, 28), &quot;float32&quot;)</code>。</li>
+<li><strong><code>with bb.dataflow():</code></strong>：开启数据流块作用域。数据流块满足两条严格不变量：
+<ul>
+<li><strong>纯函数性（No Side Effects）</strong>：块内所有绑定均为无副作用的纯张量计算；</li>
+<li><strong>SSA（静态单赋值）</strong>：所有局部中间结果均为 <code>DataflowVar</code>（打印为 <code>lv0, lv1, ...</code>），不能直接跨越数据流块边界逃逸。</li>
+</ul>
+</li>
+<li><strong><code>lv = bb.emit_te(func, *args, **kwargs)</code></strong>：
+<ul>
+<li>将输入的 Relax <code>Expr</code>（含 <code>TensorStructInfo</code>）转为占位 <code>te.Tensor</code>；</li>
+<li>调用 <code>func(*te_args, **kwargs)</code> 生成 TE 计算图（<code>te.Tensor</code>）；</li>
+<li>调用 <code>te.create_prim_func(...)</code> 自动生成对应的 <code>@T.prim_func</code> 并将其加入当前 <code>IRModule</code>；</li>
+<li>根据输出 <code>te.Tensor</code> 的 shape 与 dtype 推导 <code>out_sinfo</code>，在当前数据流块中生成一条 <code>R.call_tir(prim_func_gv, args, out_sinfo=...)</code> 并绑定到新的 <code>DataflowVar</code>。</li>
+</ul>
+</li>
+<li><strong><code>gv = bb.emit_output(lv)</code></strong>：将最后一个 <code>DataflowVar</code> 导出为数据流块外部可见的普通变量 <code>Var</code>（<code>gv</code>）。</li>
+<li><strong><code>bb.emit_func_output(gv)</code></strong>：结束当前 Relax 函数并声明返回值。</li>
+<li><strong><code>bb.get()</code></strong>：提取构建完成的 <code>IRModule</code>（其中同时包含 <code>main</code> Relax 函数与所有由 <code>emit_te</code> 自动生成的 TensorIR <code>PrimFunc</code>）。</li>
+</ol>
+<h3 id="22-pytorch-算子-topi-算子精确映射与高频陷阱">2.2 PyTorch 算子 → TOPI 算子精确映射与高频陷阱</h3>
+<p>在脚手架代码 <code>create_model_via_emit_te()</code> 中，作业已经预先将所有权重和偏置封装成了 <code>relax.const</code> 常量：</p>
+<pre><code class="hljs language-python">conv2d_weight = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)                       <span class="hljs-comment"># (32, 1, 3, 3)</span>
+conv2d_bias = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">32</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>), <span class="hljs-string">&quot;float32&quot;</span>)      <span class="hljs-comment"># (1, 32, 1, 1)</span>
+linear0_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear0_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)                     <span class="hljs-comment"># (100, 5408)</span>
+linear0_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear0_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">100</span>), <span class="hljs-string">&quot;float32&quot;</span>)         <span class="hljs-comment"># (1, 100)</span>
+linear1_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear1_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)                     <span class="hljs-comment"># (10, 100)</span>
+linear1_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear1_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), <span class="hljs-string">&quot;float32&quot;</span>)          <span class="hljs-comment"># (1, 10)</span>
+</code></pre>
+<p>请注意这里<strong>脚手架特意把偏置 reshape 成了 4D <code>(1, 32, 1, 1)</code> 与 2D <code>(1, 100)</code>、<code>(1, 10)</code></strong>，这决定了 TOPI 调用的正确姿势：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">模型层</th>
+<th style="text-align:left">推荐 TOPI 调用</th>
+<th style="text-align:left">关键参数与语义说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>Conv2d</code>（无 bias）</td>
+<td style="text-align:left"><code>topi.nn.conv2d_nchw(x, conv2d_weight, 1, 0, 1)</code> 或 <code>topi.nn.conv2d(x, conv2d_weight, strides=1, padding=0, dilation=1)</code></td>
+<td style="text-align:left"><code>conv2d</code> 在默认 <code>data_layout=&quot;NCHW&quot;</code> 下内部直接分派给 <code>conv2d_nchw</code>；生成的块名为 <code>conv2d_nchw</code>（且附带一个 <code>pad_temp</code> 块），与第四节 <code>target_func</code> 完美对应。</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Conv2d</code> Bias Add</td>
+<td style="text-align:left"><code>topi.add(lv0, conv2d_bias)</code></td>
+<td style="text-align:left"><code>(4, 32, 26, 26) + (1, 32, 1, 1)</code> 触发标准 NumPy 风格广播。</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>ReLU</code></td>
+<td style="text-align:left"><code>topi.nn.relu(lv)</code></td>
+<td style="text-align:left">逐元素 $\max(x, 0)$，也可用手写 <code>te.compute</code>。</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>MaxPool2d(2, 2)</code></td>
+<td style="text-align:left"><code>topi.nn.pool2d(lv2, kernel=(2, 2), stride=(2, 2), dilation=(1, 1), padding=(0, 0, 0, 0), pool_type=&quot;max&quot;)</code></td>
+<td style="text-align:left"><strong>陷阱</strong>：<code>topi.nn.pool2d</code> 的 <code>padding</code> 要求 4 元组 <code>(pad_top, pad_left, pad_bottom, pad_right)</code>，传入 2 元组会直接报错！</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Flatten</code></td>
+<td style="text-align:left"><code>topi.nn.batch_flatten(lv3)</code> 或 <code>topi.reshape(lv3, (batch_size, 5408))</code></td>
+<td style="text-align:left">保持第 0 维 <code>batch_size=4</code> 不变，将其余维度展平为 <code>5408</code>。</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Linear</code> 矩阵乘</td>
+<td style="text-align:left"><code>topi.nn.dense(lv4, linear0_weight)</code> 或 <code>topi.matmul(lv4, linear0_weight, transpose_b=True)</code></td>
+<td style="text-align:left">PyTorch 线性层权重布局为 $(O, I)$，前向计算 $Y = X W^T$。<code>topi.nn.dense(data, weight)</code> 原生计算 <code>data @ weight.T</code>，无需手工转置。</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Linear</code> Bias Add</td>
+<td style="text-align:left"><code>topi.add(lv5, linear0_bias)</code></td>
+<td style="text-align:left"><strong>陷阱</strong>：<code>topi.nn.dense(data, weight, bias)</code> 期望 1D <code>bias</code>（形状 <code>(O,)</code>），而脚手架给的是 2D <code>(1, 100)</code>！直接传给 <code>dense</code> 会导致索引维数不匹配，必须分开使用 <code>topi.add</code> 做广播加法！</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Softmax(dim=1)</code></td>
+<td style="text-align:left"><code>topi.nn.softmax(lv9, axis=1)</code></td>
+<td style="text-align:left">沿类别维 <code>axis=1</code> 计算 $\frac{e^{z_i - m}}{\sum_j e^{z_j - m}}$，数值稳定。</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>为什么脚手架把 <code>conv2d_bias</code> / <code>linear0_bias</code> / <code>linear1_bias</code> 预先 reshape 为 <code>(1, 32, 1, 1)</code>、<code>(1, 100)</code>、<code>(1, 10)</code>？</strong><br>
+这是因为作业设计者预期你使用独立的 <code>topi.add(tensor, bias)</code>（或自定义广播 TE）来完成偏置加法，同时让 <code>conv2d</code> 单独成为一个不含 bias 块的纯卷积 <code>PrimFunc</code>——这样在第四节对 <code>conv2d</code> 做调度变换时，其原始 TensorIR 结构才能与 <code>target_func</code> 完全对齐。</p>
+</div>
+<details class="problem-details"><summary>完整参考解答：Section 2 (<code>create_model_via_emit_te</code> — TOPI 完整实现)</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">create_model_via_emit_te</span>():
+    bb = relax.BlockBuilder()
+    x = relax.Var(<span class="hljs-string">&quot;x&quot;</span>, relax.TensorStructInfo(input_shape, <span class="hljs-string">&quot;float32&quot;</span>))
+
+    conv2d_weight = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    conv2d_bias = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">32</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear0_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear0_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">100</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear1_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear1_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+
+    <span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>, [x]):
+        <span class="hljs-keyword">with</span> bb.dataflow():
+            <span class="hljs-comment"># Layer 0: Conv2d(1 -&gt; 32, 3x3) + Bias</span>
+            lv0 = bb.emit_te(
+                topi.nn.conv2d, x, conv2d_weight, strides=<span class="hljs-number">1</span>, padding=<span class="hljs-number">0</span>, dilation=<span class="hljs-number">1</span>
+            )
+            lv1 = bb.emit_te(topi.add, lv0, conv2d_bias)
+            <span class="hljs-comment"># Layer 1: ReLU</span>
+            lv2 = bb.emit_te(topi.nn.relu, lv1)
+            <span class="hljs-comment"># Layer 2: MaxPool2d(2x2, stride=2)</span>
+            lv3 = bb.emit_te(
+                topi.nn.pool2d,
+                lv2,
+                kernel=(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>),
+                stride=(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>),
+                dilation=(<span class="hljs-number">1</span>, <span class="hljs-number">1</span>),
+                padding=(<span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>),
+                pool_type=<span class="hljs-string">&quot;max&quot;</span>,
+            )
+            <span class="hljs-comment"># Layer 3: Flatten (4, 32, 13, 13) -&gt; (4, 5408)</span>
+            lv4 = bb.emit_te(topi.nn.batch_flatten, lv3)
+            <span class="hljs-comment"># Layer 4: Linear(5408 -&gt; 100) + Bias</span>
+            lv5 = bb.emit_te(topi.nn.dense, lv4, linear0_weight)
+            lv6 = bb.emit_te(topi.add, lv5, linear0_bias)
+            <span class="hljs-comment"># Layer 5: ReLU</span>
+            lv7 = bb.emit_te(topi.nn.relu, lv6)
+            <span class="hljs-comment"># Layer 6: Linear(100 -&gt; 10) + Bias</span>
+            lv8 = bb.emit_te(topi.nn.dense, lv7, linear1_weight)
+            lv9 = bb.emit_te(topi.add, lv8, linear1_bias)
+            <span class="hljs-comment"># Layer 7: Softmax(dim=1)</span>
+            lv10 = bb.emit_te(topi.nn.softmax, lv9, axis=<span class="hljs-number">1</span>)
+            gv = bb.emit_output(lv10)
+        bb.emit_func_output(gv)
+
+    <span class="hljs-keyword">return</span> bb.get()
+</code></pre>
+<p><strong>补充说明（若想手写部分 TE 算子）</strong>：例如手动编写 <code>linear</code>（不含 bias）的 TE 描述可写作：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">te_linear</span>(<span class="hljs-params">X, W</span>):
+    k = te.reduce_axis((<span class="hljs-number">0</span>, X.shape[<span class="hljs-number">1</span>]), name=<span class="hljs-string">&quot;k&quot;</span>)
+    <span class="hljs-keyword">return</span> te.compute(
+        (X.shape[<span class="hljs-number">0</span>], W.shape[<span class="hljs-number">0</span>]),
+        <span class="hljs-keyword">lambda</span> i, j: te.<span class="hljs-built_in">sum</span>(X[i, k] * W[j, k], axis=k),
+        name=<span class="hljs-string">&quot;matmul&quot;</span>,
+    )
+</code></pre>
+<p>调用 <code>bb.emit_te(te_linear, lv4, linear0_weight)</code> 与 <code>topi.nn.dense</code> 数学完全等价。此外，由于上方调用了 <code>topi.nn.conv2d</code>，<code>BlockBuilder</code> 生成的卷积 TensorIR 函数名通常为 <code>conv2d</code>（若直接调用 <code>topi.nn.conv2d_nchw</code>，则函数名为 <code>conv2d_nchw</code>），且内部包含 <code>pad_temp</code> 与 <code>conv2d_nchw</code> 两个块，可在调用 <code>mod.script()</code> 时直接确认。</p>
+</div></details>
+<details class="problem-details"><summary>IRModule 排错清单（Section 2 常见报错逐项排查）</summary><div class="details-body"><ol>
+<li><strong>检查 1：是否遗漏 <code>gv = bb.emit_output(...)</code>？</strong>
+<ul>
+<li><strong>现象</strong>：报错 <code>DataflowVar ... is used outside the dataflow block</code> 或 <code>NameError: name 'gv' is not defined</code>。</li>
+<li><strong>根因</strong>：数据流块内部由 <code>emit_te</code> 返回的是 <code>DataflowVar</code>，必须先在 <code>with bb.dataflow():</code> 内部调用 <code>gv = bb.emit_output(lv10)</code> 导出为普通 <code>Var</code>，再在数据流块外调用 <code>bb.emit_func_output(gv)</code>。</li>
+</ul>
+</li>
+<li><strong>检查 2：<code>topi.nn.pool2d</code> 报错维度/长度不合法？</strong>
+<ul>
+<li><strong>现象</strong>：<code>ValueError</code> 或 <code>AssertionError</code> 指向 <code>padding</code>。</li>
+<li><strong>修复</strong>：确认传入 4 元组 <code>padding=(0, 0, 0, 0)</code>，并且 <code>stride=(2, 2)</code>、<code>dilation=(1, 1)</code>、<code>pool_type=&quot;max&quot;</code> 均已显式指定。</li>
+</ul>
+</li>
+<li><strong>检查 3：<code>topi.nn.dense</code> 传入了 <code>linear0_bias</code> 导致索引越界？</strong>
+<ul>
+<li><strong>现象</strong>：<code>IndexError</code> 或生成维度为 <code>(4, 1, 100)</code> 的畸形张量。</li>
+<li><strong>修复</strong>：不要把已 reshape 为 <code>(1, 100)</code> 的 <code>linear0_bias</code> 直接传给 <code>topi.nn.dense(..., bias=...)</code>，而是拆分为 <code>topi.nn.dense(lv4, linear0_weight)</code> + <code>topi.add(lv5, linear0_bias)</code>。</li>
+</ul>
+</li>
+<li><strong>检查 4：编译通过但 <code>assert_allclose(..., rtol=1e-4)</code> 失败？</strong>
+<ul>
+<li><strong>逐层二分定位法</strong>：
+<ol>
+<li>打印 <code>mod.script()</code>，核对 <code>main</code> 函数中每一条 <code>R.call_tir</code> 的 <code>out_sinfo</code> 形状是否与本文 1.1 节表格逐行一致（特别是 <code>(4, 32, 26, 26)</code> → <code>(4, 32, 13, 13)</code> → <code>(4, 5408)</code> → <code>(4, 100)</code> → <code>(4, 10)</code>）。</li>
+<li>重点核查 <code>topi.nn.softmax</code> 是否漏写 <code>axis=1</code>（默认 <code>axis=-1</code> 在 2D 张量上等价于 <code>1</code>，但若前序输出形状不对就会算错轴）。</li>
+<li>若仍无法定位，可临时将 <code>gv = bb.emit_output(lv_k)</code> 改为第 $k$ 层输出，并与 PyTorch <code>torch_model[:idx](data)</code> 的输出做 <code>np.max(np.abs(...))</code> 逐层比对，10 秒内即可精确锁定出错算子。</li>
+</ol>
+</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<hr>
+<h2 id="第三节精解通过-dlpack-与目标传递风格集成厂商库">第三节精解：通过 DLPack 与目标传递风格集成厂商库</h2>
+<h3 id="31-calltir-调用外部函数的数据流与内存所有权">3.1 <code>call_tir</code> 调用外部函数的数据流与内存所有权</h3>
+<p>在实际部署中，并非所有算子都需要由编译器生成代码——我们常常需要将高度优化的厂商库（如 cuDNN、oneDNN、PyTorch ATen、BLAS）无缝嵌入 <code>IRModule</code>。TVM Relax 通过 <strong>全局 PackedFunc 注册 + 目标传递风格（Destination-Passing Style, DPS）+ DLPack 零拷贝互操作</strong> 实现这一点：</p>
+<pre><code class="hljs language-text">Relax IR (纯函数视角):
+  lv0 = R.call_tir(&quot;env.conv2d&quot;, (x, w, b), out_sinfo=R.Tensor((4, 32, 26, 26), &quot;float32&quot;))
+                        │
+                        ▼  Relax VM 运行时降级（DPS 变换）
+1. Relax VM 根据 out_sinfo 预分配输出缓冲区 out: tvm.runtime.Tensor((4, 32, 26, 26), &quot;float32&quot;)
+2. 查找全局函数表 &quot;env.conv2d&quot;，以 4 个参数调用: torch_conv2d(x, w, b, out)
+3. torch.from_dlpack(...) 将 TVM Tensor 零拷贝包装为 PyTorch Tensor（共享同一块物理内存地址）
+4. PyTorch 执行 F.conv2d(x_torch, w_torch, b_torch)，并通过 out_torch.copy_(res) 原地写回 out 的内存
+5. 返回后 Relax VM 直接将 out 绑定给 lv0，供后续 TensorIR 算子消费
+</code></pre>
+<h3 id="32-bbemitte-vs-bbemitrelaxcalltir-的本质区别">3.2 <code>bb.emit_te</code> vs <code>bb.emit(relax.call_tir(...))</code> 的本质区别</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left"><code>bb.emit_te(te_func, *args)</code></th>
+<th style="text-align:left"><code>bb.emit(relax.call_tir(extern_name, args, out_sinfo))</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">目标被调函数</td>
+<td style="text-align:left">自动生成并注册新的 <code>@T.prim_func</code> 到 <code>IRModule</code></td>
+<td style="text-align:left">直接引用全局字符串标识的外部函数（<code>relax.ExternFunc</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left">输出形状推导</td>
+<td style="text-align:left">由 TE 计算图自动推导 <code>out_sinfo</code></td>
+<td style="text-align:left">必须由开发者<strong>手动声明</strong>准确的 <code>out_sinfo=relax.TensorStructInfo(...)</code></td>
+</tr>
+<tr>
+<td style="text-align:left">后续调度变换</td>
+<td style="text-align:left">可通过 <code>tvm.s_tir.Schedule(mod)</code> 做循环变换</td>
+<td style="text-align:left">对编译器是黑盒（不可做 TensorIR 调度），依赖外部库自身优化</td>
+</tr>
+<tr>
+<td style="text-align:left">典型场景</td>
+<td style="text-align:left">自定义融合算子、跨硬件代码生成</td>
+<td style="text-align:left">快速接入 PyTorch/NumPy 原型、调用 cuBLAS/cuDNN 等厂商库</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>Section 3 两大高频“静默/崩溃”陷阱：</strong><br></p>
+<ol>
+<li><strong>原地写回陷阱（Pointer Rebinding vs In-place Copy）</strong>：在 <code>torch_conv2d(..., out)</code> 中，<code>out_torch = torch.from_dlpack(out)</code> 指向 VM 预分配的缓冲区。如果误写成 <code>out_torch = F.conv2d(...)</code>，只是把 Python 局部变量重绑定到了一个新分配的 PyTorch 张量，VM 持有的 <code>out</code> 内存根本没被写入（全为未初始化垃圾值）！必须使用 <code>out_torch.copy_(res)</code>（或支持 <code>out=</code> 参数的算子如 <code>torch.mm(..., out=out_torch)</code>）。<br></li>
+<li><strong>Bias 维度陷阱</strong>：脚手架中的 <code>conv2d_bias</code> 形状是 <code>(1, 32, 1, 1)</code>，但 <code>torch.nn.functional.conv2d(input, weight, bias)</code> 严格要求 <code>bias</code> 为一维张量 <code>(out_channels,) = (32,)</code>！直接传入 4D bias 会立刻抛出 <code>RuntimeError: expected 1D bias</code>。解决方法是在外部函数内部执行 <code>b_torch = torch.from_dlpack(b).reshape(-1)</code>，或者让 <code>env.conv2d</code> 仅做无偏置卷积、随后再接 <code>bb.emit_te(topi.add, lv0, conv2d_bias)</code>。</li>
+</ol>
+</div>
+<details class="problem-details"><summary>完整参考解答：Section 3 (<code>torch_conv2d</code> 与 <code>create_model_with_torch_func</code>)</summary><div class="details-body"><p><strong>方案 A（推荐）：在 <code>env.conv2d</code> 中同时完成 Conv2d + Bias（一次外部调用替代两层）</strong></p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.register_global_func(<span class="hljs-params"><span class="hljs-string">&quot;env.conv2d&quot;</span>, override=<span class="hljs-literal">True</span></span>)</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">torch_conv2d</span>(<span class="hljs-params">
+    x: tvm.runtime.Tensor,
+    w: tvm.runtime.Tensor,
+    b: tvm.runtime.Tensor,
+    out: tvm.runtime.Tensor,
+</span>):
+    x_torch = torch.from_dlpack(x)
+    w_torch = torch.from_dlpack(w)
+    <span class="hljs-comment"># 关键：脚手架中的 conv2d_bias 形状为 (1, 32, 1, 1)，F.conv2d 要求 1D (32,)</span>
+    b_torch = torch.from_dlpack(b).reshape(-<span class="hljs-number">1</span>)
+    out_torch = torch.from_dlpack(out)
+    res = F.conv2d(x_torch, w_torch, b_torch)
+    <span class="hljs-comment"># 关键：必须原地拷贝进 DLPack 绑定的输出缓冲区</span>
+    out_torch.copy_(res)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">create_model_with_torch_func</span>():
+    bb = relax.BlockBuilder()
+
+    x = relax.Var(<span class="hljs-string">&quot;x&quot;</span>, relax.TensorStructInfo(input_shape, <span class="hljs-string">&quot;float32&quot;</span>))
+
+    conv2d_weight = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    conv2d_bias = relax.const(weight_map[<span class="hljs-string">&quot;conv2d_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">32</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear0_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear0_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear0_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">100</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_weight = relax.const(weight_map[<span class="hljs-string">&quot;linear1_weight&quot;</span>], <span class="hljs-string">&quot;float32&quot;</span>)
+    linear1_bias = relax.const(weight_map[<span class="hljs-string">&quot;linear1_bias&quot;</span>].reshape(<span class="hljs-number">1</span>, <span class="hljs-number">10</span>), <span class="hljs-string">&quot;float32&quot;</span>)
+
+    <span class="hljs-keyword">with</span> bb.function(<span class="hljs-string">&quot;main&quot;</span>, [x]):
+        <span class="hljs-keyword">with</span> bb.dataflow():
+            <span class="hljs-comment"># 通过 bb.emit 直接发射对外部函数 &quot;env.conv2d&quot; 的 call_tir</span>
+            lv0 = bb.emit(
+                relax.call_tir(
+                    relax.ExternFunc(<span class="hljs-string">&quot;env.conv2d&quot;</span>),
+                    (x, conv2d_weight, conv2d_bias),
+                    out_sinfo=relax.TensorStructInfo((batch_size, <span class="hljs-number">32</span>, <span class="hljs-number">26</span>, <span class="hljs-number">26</span>), <span class="hljs-string">&quot;float32&quot;</span>),
+                )
+            )
+            lv1 = bb.emit_te(topi.nn.relu, lv0)
+            lv2 = bb.emit_te(
+                topi.nn.pool2d,
+                lv1,
+                kernel=(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>),
+                stride=(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>),
+                dilation=(<span class="hljs-number">1</span>, <span class="hljs-number">1</span>),
+                padding=(<span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>),
+                pool_type=<span class="hljs-string">&quot;max&quot;</span>,
+            )
+            lv3 = bb.emit_te(topi.nn.batch_flatten, lv2)
+            lv4 = bb.emit_te(topi.nn.dense, lv3, linear0_weight)
+            lv5 = bb.emit_te(topi.add, lv4, linear0_bias)
+            lv6 = bb.emit_te(topi.nn.relu, lv5)
+            lv7 = bb.emit_te(topi.nn.dense, lv6, linear1_weight)
+            lv8 = bb.emit_te(topi.add, lv7, linear1_bias)
+            lv9 = bb.emit_te(topi.nn.softmax, lv8, axis=<span class="hljs-number">1</span>)
+            gv = bb.emit_output(lv9)
+        bb.emit_func_output(gv)
+
+    <span class="hljs-keyword">return</span> bb.get()
+</code></pre>
+<p><strong>方案 B（等价备选）：<code>env.conv2d</code> 仅计算无偏置卷积，偏置仍由 <code>topi.add</code> 完成</strong></p>
+<pre><code class="hljs language-python"><span class="hljs-meta">@tvm.register_global_func(<span class="hljs-params"><span class="hljs-string">&quot;env.conv2d_no_bias&quot;</span>, override=<span class="hljs-literal">True</span></span>)</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">torch_conv2d_no_bias</span>(<span class="hljs-params">
+    x: tvm.runtime.Tensor,
+    w: tvm.runtime.Tensor,
+    out: tvm.runtime.Tensor,
+</span>):
+    x_torch = torch.from_dlpack(x)
+    w_torch = torch.from_dlpack(w)
+    out_torch = torch.from_dlpack(out)
+    out_torch.copy_(F.conv2d(x_torch, w_torch))
+</code></pre>
+<p>在 <code>bb.dataflow()</code> 中调用：</p>
+<pre><code class="hljs language-python">lv0 = bb.emit(
+    relax.call_tir(
+        relax.ExternFunc(<span class="hljs-string">&quot;env.conv2d_no_bias&quot;</span>),
+        (x, conv2d_weight),
+        out_sinfo=relax.TensorStructInfo((batch_size, <span class="hljs-number">32</span>, <span class="hljs-number">26</span>, <span class="hljs-number">26</span>), <span class="hljs-string">&quot;float32&quot;</span>),
+    )
+)
+lv1 = bb.emit_te(topi.add, lv0, conv2d_bias)
+</code></pre>
+<p>注：在较新版本 TVM 中，<code>relax.call_tir(&quot;env.conv2d&quot;, ...)</code> 与 <code>relax.call_tir(relax.ExternFunc(&quot;env.conv2d&quot;), ...)</code> 均可工作；显式使用 <code>relax.ExternFunc(...)</code> 在不同版本间兼容性最好。</p>
+</div></details>
+<details class="problem-details"><summary>IRModule 排错清单（Section 3 外部函数集成排查）</summary><div class="details-body"><ol>
+<li><strong>检查 1：<code>TVMError: Check failed: ... env.conv2d is not registered</code></strong>
+<ul>
+<li>确认包含 <code>@tvm.register_global_func(&quot;env.conv2d&quot;, override=True)</code> 的代码单元已在 <code>check_equivalence</code> 之前运行，且注册名字符串与 <code>call_tir</code> 中的名称逐字符一致。</li>
+<li>加上 <code>override=True</code>，否则在 Notebook 中重复运行修改后的单元格会报重复注册错误。</li>
+</ul>
+</li>
+<li><strong>检查 2：<code>TypeError: torch_conv2d() takes 3 positional arguments but 4 were given</code></strong>
+<ul>
+<li>忘记在外部函数签名末尾添加 DPS 输出参数 <code>out: tvm.runtime.Tensor</code>！<code>call_tir</code> 的参数元组有 $k$ 个输入，实际被调用的外部函数必须接收 $k + 1$ 个参数（最后 1 个是预分配的 <code>out</code>）。</li>
+</ul>
+</li>
+<li><strong>检查 3：<code>RuntimeError: expected 1D bias</code></strong>
+<ul>
+<li>检查是否将 <code>(1, 32, 1, 1)</code> 形状的 <code>b_torch</code> 直接传给了 <code>F.conv2d</code>；改为 <code>b_torch = torch.from_dlpack(b).reshape(-1)</code>。</li>
+</ul>
+</li>
+<li><strong>检查 4：结果全为 0 或随机 NaN，导致 <code>assert_allclose</code> 失败</strong>
+<ul>
+<li>检查是否在外部函数中误写了 <code>out_torch = F.conv2d(...)</code> 而非 <code>out_torch.copy_(F.conv2d(...))</code>。</li>
+</ul>
+</li>
+<li><strong>检查 5：<code>out_sinfo</code> 形状或 dtype 写错</strong>
+<ul>
+<li>检查 <code>out_sinfo=relax.TensorStructInfo((batch_size, 32, 26, 26), &quot;float32&quot;)</code>。若写错输出尺寸，<code>out_torch.copy_(res)</code> 会因形状广播/不匹配直接抛异常，或下游 <code>pool2d</code> 形状校验失败。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<hr>
+<h2 id="第四节精解端到端-irmodule-中的-conv2d-调度变换">第四节精解：端到端 <code>IRModule</code> 中的 <code>conv2d</code> 调度变换</h2>
+<h3 id="41-新调度原语原理computeinline-与-fuse">4.1 新调度原语原理：<code>compute_inline</code> 与 <code>fuse</code></h3>
+<h4>1. <code>compute_inline</code>（计算内联）</h4>
+<p>在 <code>before_inline</code> 示例中，原始程序先完整计算中间缓冲 <code>B[128, 128]</code>，再遍历一次读取 <code>B</code> 计算 <code>C</code>：</p>
+<ul>
+<li><strong>内联前</strong>：需要额外分配 $128 \times 128 \times 4\text{ B} = 64\text{ KB}$ 的缓冲区 <code>B</code>，产生额外的 <code>B</code> 写回与重读访存流量。</li>
+<li><strong>内联后</strong>（<code>sch.compute_inline(sch.get_sblock(&quot;B&quot;))</code>）：块 <code>B</code> 与其分配语句 <code>alloc_buffer</code> 被完全消除，表达式 <code>A[vi, vj] * 2.0</code> 直接替换进消费者块 <code>C</code> 中：
+\[C[v_i, v_j] = (A[v_i, v_j] \times 2.0) + 1.0\]</li>
+<li><strong>在 <code>conv2d</code> 中的作用</strong>：<code>topi.nn.conv2d</code> 默认会先生成一个名为 <code>pad_temp</code> 的前置拷贝块（即使 <code>padding=0</code>）。调用 <code>sch.compute_inline(block_pad)</code> 可彻底消除 <code>pad_temp</code> 的中间缓冲区和多余内存拷贝，使 <code>conv2d_nchw</code> 直接索引输入张量 <code>rxplaceholder[nn, rc, yy + ry, xx + rx]</code>。</li>
+</ul>
+<h4>2. <code>fuse</code>（循环融合）</h4>
+<p><code>fuse</code> 是 <code>split</code> 的逆变换，将相邻嵌套循环 $(i \in [0, N_i),\, j \in [0, N_j))$ 合并为单一循环 $f \in [0, N_i N_j)$，并在块内自动插入混合进制（mixed-radix）坐标还原映射：</p>
+<p>\[
+i = \left\lfloor \frac{f}{N_j} \right\rfloor, \qquad j = f \bmod N_j
+\]</p>
+<p>当融合 $k$ 个循环 $(l_0, l_1, \dots, l_{k-1})$（范围分别为 $E_0, E_1, \dots, E_{k-1}$）时，记后缀乘积（stride）为 $S_m = \prod_{t=m+1}^{k-1} E_t$（约定 $S_{k-1} = 1$），则总范围为 $E_{\text{total}} = \prod_{t=0}^{k-1} E_t$，第 $m$ 个原坐标还原公式为：</p>
+<p>\[
+l_m = \left\lfloor \frac{f \bmod (E_m \cdot S_m)}{S_m} \right\rfloor
+\]</p>
+<p><strong>为什么要先 <code>fuse</code> 再 <code>parallel</code> / <code>unroll</code> / <code>vectorize</code>？</strong></p>
+<ul>
+<li>若只对 <code>i0_0</code>（范围仅 2）做 <code>T.parallel</code>，在多核 CPU（例如 8 核、16 核）上只能利用 2 个线程，严重欠并行；将 4 个外层空间轴融合为 <code>2704</code> 后，OpenMP 线程池可以充分负载均衡地调度到所有 CPU 核心。</li>
+<li>将内层小块循环融合为长度 <code>8</code> 的 <code>T.unroll</code> 和长度 <code>4</code> 的 <code>T.vectorized</code>，可以在寄存器分块内展开指令流水并打包成 128-bit（4 个 <code>float32</code>）SIMD 向量指令。</li>
+</ul>
+<hr>
+<h3 id="42-逆向推导-targetfunc-的分块因子与索引代数">4.2 逆向推导 <code>target_func</code> 的分块因子与索引代数</h3>
+<p>面对作业给出的 <code>target_func</code>，<strong>不要死记硬背调度参数</strong>——我们可以直接从它的索引表达式把每一步 <code>split</code> 因子与 <code>reorder</code> 顺序精确反推出来！</p>
+<p>原始 <code>conv2d_nchw</code>（内联 <code>pad_temp</code> 后）有 7 层循环：</p>
+<ul>
+<li>4 个空间轴：<code>i0</code> (<code>nn</code>, 4)、<code>i1</code> (<code>ff</code>, 32)、<code>i2</code> (<code>yy</code>, 26)、<code>i3</code> (<code>xx</code>, 26)</li>
+<li>3 个归约轴：<code>i4</code> (<code>rc</code>, 1)、<code>i5</code> (<code>ry</code>, 3)、<code>i6</code> (<code>rx</code>, 3)</li>
+</ul>
+<p>逐行解读 <code>target_func</code> 中的 4 个空间轴绑定表达式：</p>
+<pre><code class="hljs language-python">nn = i0_0_i1_0_i2_0_i3_0_fused // <span class="hljs-number">1352</span> * <span class="hljs-number">2</span> + i0_1_i1_1_fused // <span class="hljs-number">4</span>
+ff = i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">1352</span> // <span class="hljs-number">169</span> * <span class="hljs-number">4</span> + i0_1_i1_1_fused % <span class="hljs-number">4</span>
+yy = i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">169</span> // <span class="hljs-number">13</span> * <span class="hljs-number">2</span> + i2_1_i3_1_fused // <span class="hljs-number">2</span>
+xx = i0_0_i1_0_i2_0_i3_0_fused % <span class="hljs-number">13</span> * <span class="hljs-number">2</span> + i2_1_i3_1_fused % <span class="hljs-number">2</span>
+</code></pre>
+<p>一步步验证每个常数：</p>
+<ol>
+<li>
+<p><strong>提取内层分块因子（看乘数与内层融合轴）</strong>：</p>
+<ul>
+<li><code>nn</code> 乘 <code>2</code>、<code>i0_1_i1_1_fused</code> 范围 <code>8</code> 且 <code>nn</code> 取 <code>// 4</code> $\implies$ <code>i0</code> 拆分为 <code>(2, 2)</code>，即 <code>factors=[None, 2]</code>；</li>
+<li><code>ff</code> 乘 <code>4</code>、<code>ff</code> 取 <code>% 4</code> $\implies$ <code>i1</code> 拆分为 <code>(8, 4)</code>，即 <code>factors=[None, 4]</code>；核对内层融合：$2 \times 4 = 8$，完全一致！</li>
+<li><code>yy</code> 乘 <code>2</code>、<code>i2_1_i3_1_fused</code> 范围 <code>4</code> 且 <code>yy</code> 取 <code>// 2</code> $\implies$ <code>i2</code> 拆分为 <code>(13, 2)</code>，即 <code>factors=[None, 2]</code>；</li>
+<li><code>xx</code> 乘 <code>2</code>、<code>xx</code> 取 <code>% 2</code> $\implies$ <code>i3</code> 拆分为 <code>(13, 2)</code>，即 <code>factors=[None, 2]</code>；核对内层融合：$2 \times 2 = 4$，完全一致！</li>
+</ul>
+</li>
+<li>
+<p><strong>核对外层融合轴 <code>i0_0_i1_0_i2_0_i3_0_fused</code> 的后缀步长</strong>：
+外层 4 个子轴范围依次为 $(E_0, E_1, E_2, E_3) = (2, 8, 13, 13)$：</p>
+<ul>
+<li>总迭代次数：$2 \times 8 \times 13 \times 13 = 16 \times 169 = \mathbf{2704}$；</li>
+<li>$S_3 = 1$：<code>xx</code> 外层项为 <code>% 13</code>；</li>
+<li>$S_2 = 13$：<code>yy</code> 外层项为 <code>% (13 \times 13) // 13 = % 169 // 13</code>；</li>
+<li>$S_1 = 13 \times 13 = \mathbf{169}$：<code>ff</code> 外层项为 <code>% (8 \times 169) // 169 = % 1352 // 169</code>；</li>
+<li>$S_0 = 8 \times 169 = \mathbf{1352}$：<code>nn</code> 外层项为 <code>// 1352</code>。</li>
+</ul>
+<p><strong>每一个常数（<code>2704, 1352, 169, 13, 8, 4, 2</code>）分毫不差！</strong></p>
+</li>
+<li>
+<p><strong>循环嵌套演化图与硬件性能动机</strong>：</p>
+</li>
+</ol>
+<pre><code class="hljs language-text">[原始循环树]
+  pad_temp (4, 1, 28, 28)
+  for i0(4), i1(32), i2(26), i3(26):         # 空间轴
+    for i4(1), i5(3), i6(3):                 # 归约轴
+      conv2d_nchw (init + update 耦合在一起)
+
+      │ 1. compute_inline(pad_temp)
+      │ 2. split: i0(2,2), i1(8,4), i2(13,2), i3(13,2)
+      │ 3. reorder: (i0_0,i1_0,i2_0,i3_0) -&gt; (i4,i5,i6) -&gt; (i0_1,i1_1,i2_1,i3_1)
+      ▼
+[重排后循环树]
+  for i0_0(2), i1_0(8), i2_0(13), i3_0(13):  # 外层 Tile 坐标（2704 个互不冲突的输出 Tile）
+    for i4(1), i5(3), i6(3):                 # 归约轴提升到内层 Tile 之外：输入权重复用！
+      for i0_1(2), i1_1(4), i2_1(2), i3_1(2):# 2×4×2×2 = 32 个 float32 累加器驻留寄存器
+        conv2d_nchw
+
+      │ 4. decompose_reduction(block, i4)    # 把 0 初始化提到归约循环之前，消除循环内分支判断
+      │ 5. fuse + parallel(2704) / unroll(8) / vectorize(4)
+      ▼
+[最终 target_func]
+  for i0_0_i1_0_i2_0_i3_0_fused in T.parallel(2704):     # 线程级并行，每线程独占 32 float 输出块
+    for i0_1_i1_1_fused_init in T.unroll(8):             # 展开初始化
+      for i2_1_i3_1_fused_init in T.vectorized(4):       # SIMD 置零
+        conv2d_nchw_init = 0.0
+    for i4, i5, i6 in T.grid(1, 3, 3):                   # 9 次归约迭代复用同一批累加器
+      for i0_1_i1_1_fused in T.unroll(8):                # 寄存器级循环展开
+        for i2_1_i3_1_fused in T.vectorized(4):          # 4-wide SIMD 乘加
+          conv2d_nchw_update += input * weight
+</code></pre>
+<h3 id="43-多函数-irmodule-调度与-decomposereduction-顺序细节">4.3 多函数 <code>IRModule</code> 调度与 <code>decompose_reduction</code> 顺序细节</h3>
+<ol>
+<li>
+<p><strong>多函数 <code>IRModule</code> 的块定位</strong>：
+当 <code>sch = tvm.s_tir.Schedule(mod)</code> 的输入是整个端到端 <code>IRModule</code>（里面包含 <code>main</code>、<code>conv2d</code>、<code>add</code>、<code>relu</code>、<code>pool2d</code>、<code>dense</code> 等十余个函数）时，必须通过 <code>func_name</code> 显式指定目标 TensorIR 函数名：</p>
+<pre><code class="hljs language-python">block_conv = sch.get_sblock(name=<span class="hljs-string">&quot;conv2d_nchw&quot;</span>, func_name=<span class="hljs-string">&quot;conv2d&quot;</span>)
+block_pad = sch.get_sblock(name=<span class="hljs-string">&quot;pad_temp&quot;</span>, func_name=<span class="hljs-string">&quot;conv2d&quot;</span>)
+</code></pre>
+<blockquote>
+<p>注意：作业文字中沿用了旧 API 名称 <code>sch.get_block</code>，在当前 <code>tvm.s_tir</code> 接口中对应 <code>sch.get_sblock</code>。此外，具体 <code>func_name</code> 取决于第二节传给 <code>emit_te</code> 的函数名（<code>topi.nn.conv2d</code> 生成 <code>&quot;conv2d&quot;</code>，<code>topi.nn.conv2d_nchw</code> 生成 <code>&quot;conv2d_nchw&quot;</code>），动手前务必打印 <code>mod.script()</code> 核对！</p>
+</blockquote>
+</li>
+<li>
+<p><strong>细节洞察：先 <code>fuse</code> 再 <code>decompose_reduction</code> vs 先 <code>decompose_reduction</code> 再 <code>fuse</code></strong>：
+仔细观察 <code>target_func</code> 中初始化循环的变量名：<code>i0_1_i1_1_fused_init</code> 和 <code>i2_1_i3_1_fused_init</code>（后缀是 <code>_fused_init</code> 而非 <code>_init_fused</code>）。</p>
+<ul>
+<li><strong>写法 1（严格按脚手架 Step 5 → Step 6 顺序）</strong>：先调用 <code>init_block = sch.decompose_reduction(block_conv, i4)</code>，此时 <code>conv2d_nchw_init</code> 与 <code>conv2d_nchw_update</code> 各有一份内层循环，因此在 Step 6 中需要<strong>分别</strong>对 <code>block_conv</code> 的内层循环和 <code>init_block</code> 的内层循环执行 <code>fuse</code> + <code>unroll</code>/<code>vectorize</code>（外层 <code>i0_0..i3_0</code> 共享，只需融合一次并 <code>parallel</code>）。</li>
+<li><strong>写法 2（先 <code>fuse</code> 并标注内层循环，再 <code>decompose_reduction</code>）</strong>：先融合外层与内层循环并标注 <code>parallel</code>/<code>unroll</code>/<code>vectorize</code>，最后执行 <code>sch.decompose_reduction(block_conv, i4)</code>。TVM 会自动克隆已融合且带标注的内层循环并追加 <code>_init</code> 后缀，生成与 <code>target_func</code> <strong>逐字完全一致</strong>的 TVMScript！</li>
+</ul>
+</li>
+</ol>
+<details class="problem-details"><summary>完整参考解答：Section 4（多函数 IRModule 调度脚本 — 两种等价写法）</summary><div class="details-body"><h4>写法 1：严格遵循脚手架 Step 1–6 顺序</h4>
+<pre><code class="hljs language-python">mod = create_model_via_emit_te()
+sch = tvm.s_tir.Schedule(mod)
+
+<span class="hljs-comment"># 先根据 mod.script() 确认卷积函数名（使用 topi.nn.conv2d 时为 &quot;conv2d&quot;；若用 topi.nn.conv2d_nchw 则为 &quot;conv2d_nchw&quot;）</span>
+conv_func_name = <span class="hljs-string">&quot;conv2d&quot;</span>
+
+<span class="hljs-comment"># Step 1. Get blocks</span>
+block_conv = sch.get_sblock(name=<span class="hljs-string">&quot;conv2d_nchw&quot;</span>, func_name=conv_func_name)
+block_pad = sch.get_sblock(name=<span class="hljs-string">&quot;pad_temp&quot;</span>, func_name=conv_func_name)
+
+<span class="hljs-comment"># Step 2. Inline the padding block (if exists)</span>
+sch.compute_inline(block_pad)
+
+<span class="hljs-comment"># Step 3. Get loops</span>
+i0, i1, i2, i3, i4, i5, i6 = sch.get_loops(block_conv)
+
+<span class="hljs-comment"># Step 4. Organize the loops (split + reorder)</span>
+i0_0, i0_1 = sch.split(i0, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">2</span>])
+i1_0, i1_1 = sch.split(i1, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">4</span>])
+i2_0, i2_1 = sch.split(i2, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">2</span>])
+i3_0, i3_1 = sch.split(i3, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">2</span>])
+sch.reorder(i0_0, i1_0, i2_0, i3_0, i4, i5, i6, i0_1, i1_1, i2_1, i3_1)
+
+<span class="hljs-comment"># Step 5. decompose reduction (在最外层归约轴 i4 之前拆出 init 块)</span>
+block_init = sch.decompose_reduction(block_conv, i4)
+
+<span class="hljs-comment"># Step 6. fuse + vectorize / fuse + parallel / fuse + unroll</span>
+<span class="hljs-comment"># 6a. 融合共享的外层空间轴并并行化</span>
+outer_fused = sch.fuse(i0_0, i1_0, i2_0, i3_0)
+sch.parallel(outer_fused)
+
+<span class="hljs-comment"># 6b. 融合并标注 update 块的内层空间轴</span>
+update_unroll = sch.fuse(i0_1, i1_1)
+update_vec = sch.fuse(i2_1, i3_1)
+sch.unroll(update_unroll)
+sch.vectorize(update_vec)
+
+<span class="hljs-comment"># 6c. 融合并标注 init 块的内层空间轴</span>
+_, init_i0_1, init_i1_1, init_i2_1, init_i3_1 = sch.get_loops(block_init)
+init_unroll = sch.fuse(init_i0_1, init_i1_1)
+init_vec = sch.fuse(init_i2_1, init_i3_1)
+sch.unroll(init_unroll)
+sch.vectorize(init_vec)
+
+IPython.display.Code(sch.mod[conv_func_name].script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<h4>写法 2：先 <code>fuse</code> + 标注，再 <code>decompose_reduction</code>（逐字复现 <code>target_func</code>）</h4>
+<pre><code class="hljs language-python">mod = create_model_via_emit_te()
+sch = tvm.s_tir.Schedule(mod)
+conv_func_name = <span class="hljs-string">&quot;conv2d&quot;</span>
+
+block_conv = sch.get_sblock(name=<span class="hljs-string">&quot;conv2d_nchw&quot;</span>, func_name=conv_func_name)
+block_pad = sch.get_sblock(name=<span class="hljs-string">&quot;pad_temp&quot;</span>, func_name=conv_func_name)
+sch.compute_inline(block_pad)
+
+i0, i1, i2, i3, i4, i5, i6 = sch.get_loops(block_conv)
+i0_0, i0_1 = sch.split(i0, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">2</span>])
+i1_0, i1_1 = sch.split(i1, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">4</span>])
+i2_0, i2_1 = sch.split(i2, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">2</span>])
+i3_0, i3_1 = sch.split(i3, factors=[<span class="hljs-literal">None</span>, <span class="hljs-number">2</span>])
+sch.reorder(i0_0, i1_0, i2_0, i3_0, i4, i5, i6, i0_1, i1_1, i2_1, i3_1)
+
+outer_fused = sch.fuse(i0_0, i1_0, i2_0, i3_0)
+inner_unroll = sch.fuse(i0_1, i1_1)
+inner_vec = sch.fuse(i2_1, i3_1)
+sch.parallel(outer_fused)
+sch.unroll(inner_unroll)
+sch.vectorize(inner_vec)
+
+<span class="hljs-comment"># 自动克隆带 unroll/vectorize 标注的 *_fused_init 循环</span>
+sch.decompose_reduction(block_conv, i4)
+
+IPython.display.Code(sch.mod[conv_func_name].script(), language=<span class="hljs-string">&quot;python&quot;</span>)
+</code></pre>
+<p>运行验证：</p>
+<pre><code class="hljs language-python">test_loader = torch.utils.data.DataLoader(test_data, batch_size=batch_size, shuffle=<span class="hljs-literal">False</span>)
+check_equivalence(sch.mod, torch_model, test_loader)
+</code></pre>
+<p>两种写法均会与 <code>pytorch_model()</code> 在整个测试集上以 <code>rtol=1e-4</code> 精度完全通过等价性检验。</p>
+</div></details>
+<details class="problem-details"><summary>IRModule 排错清单（Section 4 调度变换与合法性检查）</summary><div class="details-body"><ol>
+<li><strong>检查 1：<code>ScheduleError: Cannot find a block with the specified name</code></strong>
+<ul>
+<li><strong>原因</strong>：<code>func_name</code> 或 <code>block_name</code> 与实际生成的 <code>IRModule</code> 不一致。</li>
+<li><strong>定位命令</strong>：打印 <code>[gv.name_hint for gv in mod.functions]</code> 查看所有函数名，再打印 <code>mod[conv_func_name].script()</code> 核对 <code>T.sblock(&quot;...&quot;)</code> 的精确名字（例如用了 <code>topi.nn.conv2d_nchw</code> 时函数名是 <code>&quot;conv2d_nchw&quot;</code>；若是手写 TE 卷积，可能根本没有 <code>&quot;pad_temp&quot;</code> 块，应跳过 Step 2）。</li>
+</ul>
+</li>
+<li><strong>检查 2：<code>sch.get_loops(block_conv)</code> 解包数量报错（<code>ValueError: not enough/too many values to unpack</code>）</strong>
+<ul>
+<li><strong>原因</strong>：若忘记对 <code>pad_temp</code> 执行 <code>compute_inline</code>，不会直接改变 <code>conv2d_nchw</code> 的循环层数，但若你手写了带 bias 融合的 TE 或误取了 <code>block_pad</code> 的循环（4 层），解包为 7 个变量就会报错。始终先 <code>print(len(sch.get_loops(block_conv)))</code> 确认是 7 层 <code>(nn, ff, yy, xx, rc, ry, rx)</code>。</li>
+</ul>
+</li>
+<li><strong>检查 3：<code>sch.decompose_reduction</code> 报错归约轴位置不合法</strong>
+<ul>
+<li><strong>规则</strong>：<code>decompose_reduction(block, loop)</code> 的第二个参数 <code>loop</code> 必须是<strong>包含所有归约轴的最外层归约循环</strong>（此处即 <code>i4</code>），且该循环之上只能有空间轴、之下包含所有归约轴。如果在 <code>reorder</code> 之前就调用，或者误传入了 <code>i3_0</code>、<code>i5</code>、<code>i0_1</code>，都会触发合法性检查失败。</li>
+</ul>
+</li>
+<li><strong>检查 4：<code>sch.vectorize</code> 或 <code>sch.fuse</code> 报错非紧凑子循环</strong>
+<ul>
+<li><strong>规则</strong>：<code>sch.fuse(l1, l2)</code> 要求 <code>l1</code> 是 <code>l2</code> 的<strong>直接唯一父循环</strong>（中间不能穿插其他 sibling 块或循环）。如果在写法 1 中于 <code>decompose_reduction</code> 之后只调度了 <code>block_conv</code>，别忘了 <code>block_init</code> 的内层循环是独立拷贝，需通过 <code>sch.get_loops(block_init)</code> 重新获取后再融合与标注。</li>
+</ul>
+</li>
+<li><strong>检查 5：验证时忘了传 <code>sch.mod</code>？</strong>
+<ul>
+<li>确保最终调用的是 <code>check_equivalence(sch.mod, torch_model, test_loader)</code>，而非未变换的旧 <code>mod</code>。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>深度自测思考题：为什么 <code>target_func</code> 对 <code>(i2_1, i3_1)</code> 做 <code>T.vectorized(4)</code> 在真实 CPU 上未必最优？</summary><div class="details-body"><p><strong>问题</strong>：观察 <code>target_func</code> 最内层的向量化循环：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> i2_1_i3_1_fused <span class="hljs-keyword">in</span> T.vectorized(<span class="hljs-number">4</span>):
+    yy = ... + i2_1_i3_1_fused // <span class="hljs-number">2</span>
+    xx = ... + i2_1_i3_1_fused % <span class="hljs-number">2</span>
+    conv2d_nchw[nn, ff, yy, xx] = ...
+</code></pre>
+<p>从 CPU SIMD 硬件访存的角度分析：这 4 个迭代访问的 <code>conv2d_nchw[nn, ff, yy, xx]</code> 和输入 <code>rxplaceholder[nn, rc, yy + ry, xx + rx]</code> 在内存中是连续的吗？如何改进分块策略以获得真正的连续 4-wide / 8-wide SIMD 访存？</p>
+<p><strong>硬件级剖析</strong>：</p>
+<ol>
+<li>
+<p><strong>内存跨步（Stride）分析</strong>：
+在 <code>NCHW</code> 行优先布局中，输出张量 <code>conv2d_nchw</code> 形状为 <code>(4, 32, 26, 26)</code>：</p>
+<ul>
+<li>沿 <code>xx</code> 方向步长为 <strong>1 个 <code>float32</code>（4 B）</strong>；</li>
+<li>沿 <code>yy</code> 方向步长为 <strong>26 个 <code>float32</code>（104 B）</strong>。
+当 <code>i2_1_i3_1_fused</code> 取 <code>0, 1, 2, 3</code> 时，它访问的 4 个位置是：</li>
+<li><code>lane 0</code>: <code>(yy0, xx0)</code> → 偏移 $+0$</li>
+<li><code>lane 1</code>: <code>(yy0, xx0 + 1)</code> → 偏移 $+1$</li>
+<li><code>lane 2</code>: <code>(yy0 + 1, xx0)</code> → 偏移 $+26$</li>
+<li><code>lane 3</code>: <code>(yy0 + 1, xx0 + 1)</code> → 偏移 $+27$</li>
+</ul>
+</li>
+<li>
+<p><strong>对 LLVM SIMD 代码生成的影响</strong>：
+这 4 个元素分布在<strong>两段不连续的 2-element 短片段</strong>中（中间跳过了 24 个 float）。对于输入 <code>rxplaceholder</code>（行步长 28）同样如此。因此编译器无法生成单条连续向量加载/存储指令（如 x86 AVX <code>vmovups</code> 或 ARM NEON <code>ld1</code>），而不得不退化为两条 64-bit 加载再拼装（shuffle/insert），或者使用高延迟的 <code>vgatherdps</code> / 标量回退，严重折损 SIMD 吞吐率。</p>
+</li>
+<li>
+<p><strong>改进方向</strong>：</p>
+<ul>
+<li><strong>纯 <code>xx</code> 维度向量化</strong>：由于 $26 = 2 \times 13$ 不能被 4 或 8 整除，可将 <code>i3</code> (<code>xx</code>) 按 <code>factors=[None, 4]</code> 拆分（TVM 自动插入边界 predicate，或采用 <code>factors=[None, 2]</code> / <code>factors=[None, 13]</code>），让最内层 <code>T.vectorized</code> 仅作用在单位步长的 <code>xx</code> 子轴上，保证 100% 连续内存访问（unit-stride vector load/store）。</li>
+<li><strong>数据布局变换（<code>NCHWc</code>）</strong>：在工业级 CPU 卷积调度（如 TVM AutoTVM / MetaSchedule 的 x86 <code>conv2d_NCHWc</code>）中，会将输出通道维 <code>ff</code> 切分并重排为 <code>(N, C/c, H, W, c)</code>（其中 $c = 8$ 对应 AVX2 256-bit 或 $c = 16$ 对应 AVX-512 512-bit），使通道子块 <code>c</code> 成为最内层连续维，同时对输入权重 <code>OIHW</code> 预打包为 <code>OIHW1i8o</code>，从而让加载与 FMA 全部达到满宽度连续 SIMD 吞吐！这也正是作业第四节特别强调“<code>target_func</code> 并非所有硬件上的最优答案”的深层硬件原因。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../end-to-end/"><span class="pager-dir">← 上一章 (Ch 3.1)</span><span class="pager-title">端到端模型执行（Relax）</span></a>
+        <a class="pager-card next" href="../auto-program-optimization/"><span class="pager-dir">下一章 (Ch 4) →</span><span class="pager-title">自动程序优化与搜索</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#端到端作业全景架构">端到端作业全景架构</a></li><li class="toc-h2"><a href="#第一节精解模型拓扑张量形状与数值基准">第一节精解：模型拓扑、张量形状与数值基准</a></li><li class="toc-h3"><a href="#11-逐层张量形状与计算量推导">1.1 逐层张量形状与计算量推导</a></li><li class="toc-h2"><a href="#第二节精解relaxblockbuilder-与-emitte-导入机制">第二节精解：relax.BlockBuilder 与 emit_te 导入机制</a></li><li class="toc-h3"><a href="#21-blockbuilder-构造-irmodule-的内部机制">2.1 BlockBuilder 构造 IRModule 的内部机制</a></li><li class="toc-h3"><a href="#22-pytorch-算子-topi-算子精确映射与高频陷阱">2.2 PyTorch 算子 → TOPI 算子精确映射与高频陷阱</a></li><li class="toc-h2"><a href="#第三节精解通过-dlpack-与目标传递风格集成厂商库">第三节精解：通过 DLPack 与目标传递风格集成厂商库</a></li><li class="toc-h3"><a href="#31-calltir-调用外部函数的数据流与内存所有权">3.1 call_tir 调用外部函数的数据流与内存所有权</a></li><li class="toc-h3"><a href="#32-bbemitte-vs-bbemitrelaxcalltir-的本质区别">3.2 bb.emit_te vs bb.emit(relax.call_tir(...)) 的本质区别</a></li><li class="toc-h2"><a href="#第四节精解端到端-irmodule-中的-conv2d-调度变换">第四节精解：端到端 IRModule 中的 conv2d 调度变换</a></li><li class="toc-h3"><a href="#41-新调度原语原理computeinline-与-fuse">4.1 新调度原语原理：compute_inline 与 fuse</a></li><li class="toc-h3"><a href="#42-逆向推导-targetfunc-的分块因子与索引代数">4.2 逆向推导 target_func 的分块因子与索引代数</a></li><li class="toc-h3"><a href="#43-多函数-irmodule-调度与-decomposereduction-顺序细节">4.3 多函数 IRModule 调度与 decompose_reduction 顺序细节</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>
